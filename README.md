@@ -50,17 +50,17 @@ lists them. It needs CMake and a C compiler for the server (Linux) and Rust
 | `make demo` | run `xcp_demo`, a demo ECU on TCP and UDP port 5555 (`PORT=...`), for trying the client without hardware; `make demo-rust` runs the one of the Rust server |
 | `make run` | run the desktop client |
 | `make install` | install `xcp-a2l` and `xcp-client` into `~/.cargo/bin` (`PREFIX=...`) |
-| `make deb` | `.deb` of the host tools and the two demo servers, installed under `/opt/e200-tooling` with each program on `PATH` |
+| `make deb` | `.deb` of the host tools and the two demo servers, installed under `/opt/xcp-tools` with each program on `PATH` |
 | `make fmt`, `make lint` | format the Rust code, run clippy |
 | `make check` | format check, clippy and all tests |
 | `make clean` | remove `server-reference/c/build`, `server-reference/rust/target`, `client/target` and the `.deb` |
 
 `make deb` writes `build/deb/e200-tooling_<version>_<arch>.deb`. It packages
 the PC programs `xcp-a2l` and `xcp-client` and the demo servers `xcp_demo_c`
-and `xcp-demo-rust`. Their A2L files are `/opt/e200-tooling/share/a2l/<program>.a2l`
-and their client sessions `/opt/e200-tooling/share/examples/<demo>/client.toml`. Installing that package puts the
-programs in `/opt/e200-tooling/bin`, links them from `/usr/bin` so they are on
-the default `PATH`, and adds `/opt/e200-tooling/bin` to `PATH` for login shells:
+and `xcp-demo-rust`. Their A2L files are `/opt/xcp-tools/share/a2l/<program>.a2l`
+and their client sessions `/opt/xcp-tools/share/examples/<demo>/client.toml`. Installing that package puts the
+programs in `/opt/xcp-tools/bin`, links them from `/usr/bin` so they are on
+the default `PATH`, and adds `/opt/xcp-tools/bin` to `PATH` for login shells:
 
 ```bash
 sudo apt install ./build/deb/e200-tooling_*_*.deb
