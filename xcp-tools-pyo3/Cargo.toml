@@ -1,0 +1,18 @@
+[package]
+name = "xcp-tools-pyo3"
+version = "0.1.0"
+edition = "2024"
+description = "Python bindings to the XCP master of xcp-tooling"
+license = "MIT"
+
+[lib]
+name = "_native"
+crate-type = ["cdylib"]
+
+[dependencies]
+pyo3 = { version = "0.30", features = ["extension-module", "abi3-py39"] }
+xcp-proto = { path = "../client/xcp-proto" }
+xcp-a2l = { path = "../client/xcp-a2l" }
+
+[profile.release]
+opt-level = 2
