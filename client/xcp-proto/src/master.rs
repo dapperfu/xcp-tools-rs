@@ -343,7 +343,12 @@ impl XcpMaster {
     // ------------------------------------------------------------ standard commands
 
     pub fn connect(&mut self) -> Result<ConnectInfo> {
-        let c = self.ask(Command::Connect { mode: 0 }, |r| match r {
+        self.connect_mode(0)
+    }
+
+    /// CONNECT with an explicit mode byte (0 = normal, 1 = user defined).
+    pub fn connect_mode(&mut self, mode: u8) -> Result<ConnectInfo> {
+        let c = self.ask(Command::Connect { mode }, |r| match r {
             Response::Connect(c) => Some(c),
             _ => None,
         })?;
