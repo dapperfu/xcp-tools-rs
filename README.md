@@ -55,7 +55,7 @@ lists them. It needs CMake and a C compiler for the server (Linux) and Rust
 | `make check` | format check, clippy and all tests |
 | `make clean` | remove `server-reference/c/build`, `server-reference/rust/target`, `client/target` and the `.deb` |
 
-`make deb` writes `build/deb/e200-tooling_<version>_<arch>.deb`. It packages
+`make deb` writes `build/deb/xcp-tools_<version>_<arch>.deb`. It packages
 the PC programs `xcp-a2l` and `xcp-client` and the demo servers `xcp_demo_c`
 and `xcp-demo-rust`. Their A2L files are `/opt/xcp-tools/share/a2l/<program>.a2l`
 and their client sessions `/opt/xcp-tools/share/examples/<demo>/client.toml`. Installing that package puts the
@@ -63,7 +63,7 @@ programs in `/opt/xcp-tools/bin`, links them from `/usr/bin` so they are on
 the default `PATH`, and adds `/opt/xcp-tools/bin` to `PATH` for login shells:
 
 ```bash
-sudo apt install ./build/deb/e200-tooling_*_*.deb
+sudo apt install ./build/deb/xcp-tools_*_*.deb
 ```
 
 `apt` also installs the desktop libraries `xcp-client` loads.
