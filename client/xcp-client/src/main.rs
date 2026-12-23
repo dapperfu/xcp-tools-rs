@@ -22,6 +22,7 @@ enum Command {
         kind: String,
         target: String,
         module: Box<Module>,
+        opts: ConnectOpts,
     },
     Start {
         selected: Vec<usize>,
@@ -50,8 +51,129 @@ struct Shared {
     max_samples: usize,
     /// File currently being recorded, if any.
     recording: Option<String>,
-    /// Description file loaded from the Connect tab, --a2l or --config.
-    a2l_path: Option<std::path::PathBuf>,
+    /// Characteristic values read from the server on connect.
+    cal_read: Vec<Option<f64>>,
+    /// Bumped each time `cal_read` is refreshed.
+    cal_gen: u64,
+}
+
+/// Editable CONNECT settings: the CTO/DTO CAN identifiers and the mode byte.
+#[derive(Clone, Copy, Debug)]
+struct ConnectOpts {
+    /// CAN id for CTO commands, master -> slave.
+    cto_id: u32,
+    /// CAN id for responses and DTOs, slave -> master.
+    dto_id: u32,
+    /// 29-bit CAN identifiers.
+    extended: bool,
+    /// CONNECT mode byte: 0 normal, 1 user defined.
+    mode: u8,
+}
+
+/// One server connection: its description file, settings and worker thread.
+struct Session {
+    /// Description file; None means the built-in demo module.
+    path: Option<std::path::PathBuf>,
+    shared: Arc<Mutex<Shared>>,
+    tx: std::sync::mpsc::Sender<Command>,
+    kind: String,
+    target: String,
+    cto_id: String,
+    dto_id: String,
+    extended: bool,
+    connect_mode: String,
+    selected: Vec<bool>,
+    cal_text: HashMap<usize, String>,
+    /// `Shared::cal_gen` last copied into `cal_text`.
+    cal_gen: u64,
+}
+
+impl Session {
+    fn new() -> Session {
+        let shared = Arc::new(Mutex::new(Shared {
+            status: "disconnected".into(),
+            log: Vec::new(),
+            module: None,
+            samples: HashMap::new(),
+            values: HashMap::new(),
+            events: Vec::new(),
+            daq_lines: Vec::new(),
+            daq_running: false,
+            t0: None,
+            max_samples: 500,
+            recording: None,
+            cal_read: Vec::new(),
+            cal_gen: 0,
+        }));
+        let (tx, rx) = std::sync::mpsc::channel();
+        let worker_shared = Arc::clone(&shared);
+        thread::spawn(move || worker(rx, worker_shared));
+        Session {
+            path: None,
+            shared,
+            tx,
+            kind: "Simulator".into(),
+            target: "127.0.0.1:5555".into(),
+            cto_id: "0x7E0".into(),
+            dto_id: "0x7E1".into(),
+            extended: false,
+            connect_mode: "0x00".into(),
+            selected: Vec::new(),
+            cal_text: HashMap::new(),
+            cal_gen: 0,
+        }
+    }
+
+    fn name(&self) -> String {
+        self.path.as_ref().map_or_else(
+            || "built-in demo".to_string(),
+            |p| {
+                p.file_name()
+                    .unwrap_or_default()
+                    .to_string_lossy()
+                    .into_owned()
+            },
+        )
+    }
+
+    fn connected(&self) -> bool {
+        self.shared.lock().unwrap().status.starts_with("connected")
+    }
+
+    fn set_kind(&mut self, kind: &str) {
+        self.kind = kind.into();
+        self.target = list_devices(kind)
+            .into_iter()
+            .next()
+            .unwrap_or_else(|| default_target(kind).into());
+    }
+
+    fn opts(&self) -> Result<ConnectOpts, String> {
+        let cto_id = parse_int(&self.cto_id).ok_or(format!("CTO id {:?}", self.cto_id))?;
+        let dto_id = parse_int(&self.dto_id).ok_or(format!("DTO id {:?}", self.dto_id))?;
+        let mode = parse_int(&self.connect_mode)
+            .and_then(|m| u8::try_from(m).ok())
+            .ok_or(format!("CONNECT mode {:?}", self.connect_mode))?;
+        let max = if self.extended { 0x1FFF_FFFF } else { 0x7FF };
+        if cto_id > max || dto_id > max {
+            return Err(format!("CAN id above 0x{max:X}"));
+        }
+        Ok(ConnectOpts {
+            cto_id,
+            dto_id,
+            extended: self.extended,
+            mode,
+        })
+    }
+}
+
+/// Parse a decimal or 0x-prefixed hex integer.
+fn parse_int(text: &str) -> Option<u32> {
+    let t = text.trim();
+    match t.strip_prefix("0x").or_else(|| t.strip_prefix("0X")) {
+        Some(h) => u32::from_str_radix(h, 16).ok(),
+        None => t.parse().ok(),
+    }
 }
 
 impl Shared {
@@ -65,12 +187,10 @@ impl Shared {
 
 struct XcpApp {
     dock: DockState<Tab>,
-    shared: Arc<Mutex<Shared>>,
-    tx: std::sync::mpsc::Sender<Command>,
-    kind: String,
-    target: String,
-    selected: Vec<bool>,
-    cal_text: HashMap<usize, String>,
+    /// One connection per description file; never empty.
+    sessions: Vec<Session>,
+    /// Session shown in the Measure, Calibrate, DAQ and Log tabs.
+    active: usize,
     /// Keep the plot's time axis on the newest samples.
     auto_scroll: bool,
     /// Seconds of history shown while auto scrolling.
@@ -158,7 +278,8 @@ fn main() -> eframe::Result {
             "Usage: xcp-client [options]
 
 Options:
-  --a2l <file>      load this A2L at startup (also --a2l=<file>)
+  --a2l <file>      load this A2L at startup (also --a2l=<file>); repeat it
+                    to add one server connection per file
   --config <file>   load a session file (TOML); see examples/*.toml
   --headless        run the session without a window (needs --config)
   -h, --help        show this help"
@@ -174,23 +295,6 @@ Options:
         }
     };
     let headless = cfg.headless || std::env::args().any(|a| a == "--headless");
-    let shared = Arc::new(Mutex::new(Shared {
-        status: "disconnected".into(),
-        log: Vec::new(),
-        module: None,
-        samples: HashMap::new(),
-        values: HashMap::new(),
-        events: Vec::new(),
-        daq_lines: Vec::new(),
-        daq_running: false,
-        t0: None,
-        max_samples: 500,
-        recording: None,
-        a2l_path: None,
-    }));
-    let (tx, rx) = std::sync::mpsc::channel();
-    let worker_shared = Arc::clone(&shared);
-    thread::spawn(move || worker(rx, worker_shared));
     let mut app = XcpApp {
         dock: DockState::new(vec![
             Tab::Connect,
@@ -199,12 +303,8 @@ Options:
             Tab::Daq,
             Tab::Log,
         ]),
-        shared,
-        tx,
-        kind: "Simulator".into(),
-        target: "127.0.0.1:5555".into(),
-        selected: Vec::new(),
-        cal_text: HashMap::new(),
+        sessions: Vec::new(),
+        active: 0,
         auto_scroll: true,
         window_s: 5.0,
         record: false,
@@ -217,15 +317,30 @@ Options:
         zoom_from: None,
         reset_plot: false,
     };
-    if let Some(kind) = cfg.kind() {
-        app.kind = kind.into();
-        app.target = list_devices(kind)
-            .into_iter()
-            .next()
-            .unwrap_or_else(|| default_target(kind).into());
+    // Every --a2l is its own session; the session file's a2l comes first.
+    let mut paths: Vec<std::path::PathBuf> = cfg.connection.a2l.iter().cloned().collect();
+    paths.extend(arg_values("--a2l"));
+    for path in &paths {
+        // A missing or broken file must not leave the simulator's module in
+        // place: its addresses would be read from the real server.
+        if !path.is_file() {
+            eprintln!("xcp-client: --a2l {}: no such file", path.display());
+            std::process::exit(2);
+        }
     }
-    if let Some(t) = &cfg.connection.target {
-        app.target = t.clone();
+    let count = paths.len().max(1);
+    for k in 0..count {
+        let mut s = Session::new();
+        if let Some(kind) = cfg.kind() {
+            s.set_kind(kind);
+        }
+        if let Some(t) = &cfg.connection.target {
+            s.target = t.clone();
+        }
+        if let Some(path) = paths.get(k) {
+            load_module(&mut s, path);
+        }
+        app.sessions.push(s);
     }
     if let Some(r) = &cfg.record {
         // The session file's record path is already absolute: show it as
@@ -238,29 +353,24 @@ Options:
             app.record_file = r.file.clone();
         }
     }
-    if let Some(path) = arg_value("--a2l").or(cfg.connection.a2l.clone()) {
-        // A missing or broken file must not leave the simulator's module in
-        // place: its addresses would be read from the real server.
-        if !path.is_file() {
-            eprintln!("xcp-client: --a2l {}: no such file", path.display());
-            std::process::exit(2);
-        }
-        load_module(&mut app, &path);
-    }
     if headless {
-        std::process::exit(run_headless(&app, &cfg));
+        std::process::exit(run_headless(&app.sessions[0], &cfg));
     }
     if cfg.connection.connect {
-        match startup(&app, &cfg) {
+        match startup(&app.sessions[0], &cfg) {
             Ok(selected) => {
-                app.selected = selected;
+                app.sessions[0].selected = selected;
                 app.record = cfg.record.is_some();
                 app.stop_at = cfg
                     .stop
                     .after_s
                     .map(|s| Instant::now() + Duration::from_secs_f64(s));
             }
-            Err(e) => app.shared.lock().unwrap().log(format!("config: {e}")),
+            Err(e) => app.sessions[0]
+                .shared
+                .lock()
+                .unwrap()
+                .log(format!("config: {e}")),
         }
     }
     eframe::run_native(
@@ -270,15 +380,27 @@ Options:
     )
 }
 
+impl XcpApp {
+    fn cur(&self) -> &Session {
+        &self.sessions[self.active]
+    }
+}
+
 impl eframe::App for XcpApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         ui.ctx().request_repaint_after(Duration::from_millis(50));
         if self.stop_at.is_some_and(|t| Instant::now() >= t) {
             self.stop_at = None;
             self.record = false;
-            let _ = self.tx.send(Command::Stop);
-            let _ = self.tx.send(Command::Record(None));
+            for s in &self.sessions {
+                let _ = s.tx.send(Command::Stop);
+                let _ = s.tx.send(Command::Record(None));
+            }
         }
+        if self.sessions.is_empty() {
+            self.sessions.push(Session::new());
+        }
+        self.active = self.active.min(self.sessions.len() - 1);
         toolbar(ui, self);
         status_bar(ui, self);
         let mut dock = std::mem::replace(&mut self.dock, DockState::new(Vec::new()));
@@ -287,52 +409,132 @@ impl eframe::App for XcpApp {
     }
 }
 
+/// The A2L list: one row per session, click to select, ✖ to remove.
+fn session_list_ui(ui: &mut egui::Ui, app: &mut XcpApp) {
+    ui.horizontal(|ui| {
+        ui.strong("Description files");
+        if ui
+            .button("➕ Add A2L or MAP")
+            .on_hover_text("Each file is its own server connection")
+            .clicked()
+            && let Some(paths) = rfd::FileDialog::new().pick_files()
+        {
+            for path in paths {
+                let mut s = Session::new();
+                load_module(&mut s, &path);
+                app.sessions.push(s);
+            }
+            app.active = app.sessions.len() - 1;
+        }
+        if ui
+            .button("➕ Simulator")
+            .on_hover_text("Add a session for the built-in demo slave")
+            .clicked()
+        {
+            app.sessions.push(Session::new());
+            app.active = app.sessions.len() - 1;
+        }
+    });
+    let mut remove = None;
+    egui::Frame::group(ui.style()).show(ui, |ui| {
+        egui::ScrollArea::vertical()
+            .id_salt("sessions")
+            .max_height(140.0)
+            .auto_shrink([false, true])
+            .show(ui, |ui| {
+                for (k, s) in app.sessions.iter().enumerate() {
+                    ui.horizontal(|ui| {
+                        let connected = s.connected();
+                        let dot = if connected {
+                            egui::RichText::new("●")
+                                .color(egui::Color32::from_rgb(0x2E, 0xA0, 0x5A))
+                        } else {
+                            egui::RichText::new("○").weak()
+                        };
+                        ui.label(dot);
+                        let label = format!("{}  —  {} {}", s.name(), s.kind, s.target);
+                        let r = ui.selectable_label(app.active == k, label);
+                        if let Some(p) = &s.path {
+                            r.clone().on_hover_text(p.display().to_string());
+                        }
+                        if r.clicked() {
+                            app.active = k;
+                        }
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            if ui
+                                .small_button("✖")
+                                .on_hover_text("Disconnect and remove")
+                                .clicked()
+                            {
+                                remove = Some(k);
+                            }
+                        });
+                    });
+                }
+            });
+    });
+    if let Some(k) = remove {
+        let s = app.sessions.remove(k);
+        // The worker handles the Disconnect, then exits when the channel closes.
+        let _ = s.tx.send(Command::Stop);
+        let _ = s.tx.send(Command::Record(None));
+        let _ = s.tx.send(Command::Disconnect);
+        if app.sessions.is_empty() {
+            app.sessions.push(Session::new());
+        }
+        if app.active >= k && app.active > 0 {
+            app.active -= 1;
+        }
+    }
+}
+
 fn connect_ui(ui: &mut egui::Ui, app: &mut XcpApp) {
+    session_list_ui(ui, app);
+    ui.add_space(8.0);
+    let active = app.active;
+    let s = &mut app.sessions[active];
+    ui.strong(format!("Settings for {}", s.name()));
     egui::Grid::new("connect_grid")
         .num_columns(2)
         .spacing([12.0, 8.0])
         .show(ui, |ui| {
             ui.label("Transport:");
+            let mut kind = s.kind.clone();
             egui::ComboBox::from_id_salt("transport")
-                .selected_text(&app.kind)
+                .selected_text(&kind)
                 .show_ui(ui, |ui| {
-                    for kind in ["Simulator", "TCP", "Serial", "SocketCAN"] {
-                        if ui
-                            .selectable_value(&mut app.kind, kind.into(), kind)
-                            .changed()
-                        {
-                            app.target = list_devices(kind)
-                                .into_iter()
-                                .next()
-                                .unwrap_or_else(|| default_target(kind).into());
-                        }
+                    for k in ["Simulator", "TCP", "Serial", "SocketCAN"] {
+                        ui.selectable_value(&mut kind, k.into(), k);
                     }
                 });
+            if kind != s.kind {
+                s.set_kind(&kind);
+            }
             ui.end_row();
 
-            ui.label(match app.kind.as_str() {
+            ui.label(match s.kind.as_str() {
                 "Serial" => "Serial port:",
                 "SocketCAN" => "CAN interface:",
                 "Simulator" => "Connection:",
                 _ => "Host:port:",
             });
-            match app.kind.as_str() {
+            match s.kind.as_str() {
                 "Simulator" => {
                     ui.weak("built-in slave");
                 }
                 "TCP" => {
-                    ui.text_edit_singleline(&mut app.target);
+                    ui.text_edit_singleline(&mut s.target);
                 }
                 kind => {
                     let devices = list_devices(kind);
                     if devices.is_empty() {
-                        ui.text_edit_singleline(&mut app.target);
+                        ui.text_edit_singleline(&mut s.target);
                     } else {
                         egui::ComboBox::from_id_salt("device")
-                            .selected_text(&app.target)
+                            .selected_text(&s.target)
                             .show_ui(ui, |ui| {
                                 for dev in &devices {
-                                    ui.selectable_value(&mut app.target, dev.clone(), dev);
+                                    ui.selectable_value(&mut s.target, dev.clone(), dev);
                                 }
                             });
                     }
@@ -340,82 +542,135 @@ fn connect_ui(ui: &mut egui::Ui, app: &mut XcpApp) {
             }
             ui.end_row();
 
-            if app.kind == "SocketCAN" {
-                ui.label("CAN IDs:");
-                ui.weak("command 0x7E0, response 0x7E1");
+            if s.kind == "SocketCAN" {
+                ui.label("CTO CAN ID:");
+                ui.add(egui::TextEdit::singleline(&mut s.cto_id).desired_width(100.0))
+                    .on_hover_text("Commands, master -> slave (decimal or 0x hex)");
+                ui.end_row();
+                ui.label("DTO CAN ID:");
+                ui.add(egui::TextEdit::singleline(&mut s.dto_id).desired_width(100.0))
+                    .on_hover_text("Responses, events and DAQ, slave -> master");
+                ui.end_row();
+                ui.label("");
+                ui.checkbox(&mut s.extended, "29-bit extended IDs");
+                ui.end_row();
+            }
+
+            ui.label("CONNECT mode:");
+            ui.add(egui::TextEdit::singleline(&mut s.connect_mode).desired_width(100.0))
+                .on_hover_text("Mode byte of the CONNECT command: 0x00 normal, 0x01 user defined");
+            ui.end_row();
+            if let Err(e) = s.opts() {
+                ui.label("");
+                ui.colored_label(egui::Color32::RED, format!("invalid {e}"));
                 ui.end_row();
             }
 
             ui.label("Description:");
-            if ui.button("Open A2L or MAP").clicked()
+            if ui.button("Replace A2L or MAP").clicked()
                 && let Some(path) = rfd::FileDialog::new().pick_file()
             {
-                load_module(app, &path);
+                load_module(s, &path);
             }
             ui.end_row();
         });
     ui.add_space(8.0);
     ui.horizontal(|ui| {
         if ui.button("Connect").clicked() {
-            connect(app);
+            connect(&mut app.sessions[active]);
         }
         if ui.button("Disconnect").clicked() {
-            let _ = app.tx.send(Command::Disconnect);
+            let _ = app.sessions[active].tx.send(Command::Disconnect);
+        }
+        ui.separator();
+        if ui.button("Connect all").clicked() {
+            for s in app.sessions.iter_mut().filter(|s| !s.connected()) {
+                connect(s);
+            }
+        }
+        if ui.button("Disconnect all").clicked() {
+            for s in &app.sessions {
+                let _ = s.tx.send(Command::Disconnect);
+            }
         }
     });
 }
 
-fn connect(app: &mut XcpApp) {
-    let module = app
+fn connect(s: &mut Session) {
+    let opts = match s.opts() {
+        Ok(o) => o,
+        Err(e) => {
+            s.shared
+                .lock()
+                .unwrap()
+                .log(format!("CONNECT: invalid {e}"));
+            return;
+        }
+    };
+    let module = s
         .shared
         .lock()
         .unwrap()
         .module
         .clone()
         .unwrap_or_else(simulator_module);
-    app.selected = vec![true; module.measurements.len()];
-    let _ = app.tx.send(Command::Connect {
-        kind: app.kind.clone(),
-        target: app.target.clone(),
+    s.selected = vec![true; module.measurements.len()];
+    let _ = s.tx.send(Command::Connect {
+        kind: s.kind.clone(),
+        target: s.target.clone(),
         module: Box::new(module),
+        opts,
     });
 }
 
-fn start_selected(app: &XcpApp) {
-    let selected: Vec<usize> = app
+fn start_selected(s: &Session) {
+    let selected: Vec<usize> = s
         .selected
         .iter()
         .enumerate()
         .filter(|(_, on)| **on)
         .map(|(i, _)| i)
         .collect();
-    let _ = app.tx.send(Command::Start { selected });
+    let _ = s.tx.send(Command::Start { selected });
 }
 
-/// Top bar: connection and DAQ controls, then the Measure plot's zoom mode.
+/// Top bar: the active session's connection and DAQ controls, then the
+/// Measure plot's zoom mode.
 fn toolbar(ui: &mut egui::Ui, app: &mut XcpApp) {
     egui::Panel::top("toolbar")
         .frame(egui::Frame::new().inner_margin(egui::Margin::symmetric(8, 4)))
         .show(ui, |ui| {
             ui.horizontal(|ui| {
+                if app.sessions.len() > 1 {
+                    let names: Vec<String> = app.sessions.iter().map(Session::name).collect();
+                    egui::ComboBox::from_id_salt("active_session")
+                        .selected_text(&names[app.active])
+                        .show_ui(ui, |ui| {
+                            for (k, n) in names.iter().enumerate() {
+                                ui.selectable_value(&mut app.active, k, n);
+                            }
+                        });
+                }
+                let active = app.active;
+                let s = &mut app.sessions[active];
                 let (connected, running) = {
-                    let g = app.shared.lock().unwrap();
+                    let g = s.shared.lock().unwrap();
                     (g.status.starts_with("connected"), g.daq_running)
                 };
                 if connected {
                     if ui.button("⏏ Disconnect").clicked() {
-                        let _ = app.tx.send(Command::Disconnect);
+                        let _ = s.tx.send(Command::Disconnect);
                     }
                 } else if ui.button("🔗 Connect").clicked() {
-                    connect(app);
+                    connect(s);
                 }
                 ui.add_enabled_ui(connected, |ui| {
                     if running {
                         if ui.button("⏹ Stop DAQ").clicked() {
-                            let _ = app.tx.send(Command::Stop);
+                            let _ = s.tx.send(Command::Stop);
                         }
                     } else if ui.button("▶ Start DAQ").clicked() {
-                        start_selected(app);
+                        start_selected(s);
                     }
                 });
                 ui.separator();
@@ -454,13 +709,15 @@ fn toolbar(ui: &mut egui::Ui, app: &mut XcpApp) {
 }
 
 fn status_bar(ui: &mut egui::Ui, app: &XcpApp) {
-    let status = app.shared.lock().unwrap().status.clone();
+    let s = app.cur();
+    let status = s.shared.lock().unwrap().status.clone();
     let connected = status.starts_with("connected");
     let fill = if connected {
         egui::Color32::from_rgb(0x1F, 0x5E, 0x3B) // evergreen
     } else {
         egui::Color32::from_rgb(0x8A, 0x2B, 0x1A) // burnt red
     };
+    let up = app.sessions.iter().filter(|s| s.connected()).count();
     egui::Panel::bottom("status_bar")
         .frame(
             egui::Frame::new()
@@ -478,41 +735,39 @@ fn status_bar(ui: &mut egui::Ui, app: &XcpApp) {
                     });
                 ui.colored_label(egui::Color32::WHITE, &status);
                 ui.separator();
-                let a2l = app.shared.lock().unwrap().a2l_path.clone();
-                let name = a2l.as_ref().map_or_else(
-                    || "built-in demo".to_string(),
-                    |p| {
-                        p.file_name()
-                            .unwrap_or_default()
-                            .to_string_lossy()
-                            .into_owned()
-                    },
-                );
-                let label = ui.colored_label(egui::Color32::WHITE, format!("A2L: {name}"));
-                if let Some(p) = a2l {
+                let label = ui.colored_label(egui::Color32::WHITE, format!("A2L: {}", s.name()));
+                if let Some(p) = &s.path {
                     label.on_hover_text(p.display().to_string());
+                }
+                if app.sessions.len() > 1 {
+                    ui.separator();
+                    ui.colored_label(
+                        egui::Color32::WHITE,
+                        format!("{up}/{} servers connected", app.sessions.len()),
+                    );
                 }
             });
         });
 }
 
 fn measure_ui(ui: &mut egui::Ui, app: &mut XcpApp) {
-    let module = app.shared.lock().unwrap().module.clone();
+    let active = app.active;
+    let module = app.sessions[active].shared.lock().unwrap().module.clone();
     let Some(module) = module else {
         ui.label("Connect and load an A2L first.");
         return;
     };
-    if app.selected.len() != module.measurements.len() {
-        app.selected = vec![true; module.measurements.len()];
+    if app.sessions[active].selected.len() != module.measurements.len() {
+        app.sessions[active].selected = vec![true; module.measurements.len()];
     }
     ui.horizontal(|ui| {
-        let running = app.shared.lock().unwrap().daq_running;
+        let running = app.sessions[active].shared.lock().unwrap().daq_running;
         if running {
             if ui.button("Stop DAQ").clicked() {
-                let _ = app.tx.send(Command::Stop);
+                let _ = app.sessions[active].tx.send(Command::Stop);
             }
         } else if ui.button("Start DAQ").clicked() {
-            start_selected(app);
+            start_selected(&app.sessions[active]);
         }
         ui.separator();
         ui.checkbox(&mut app.auto_scroll, "Auto scroll");
@@ -525,7 +780,7 @@ fn measure_ui(ui: &mut egui::Ui, app: &mut XcpApp) {
         );
         ui.separator();
         ui.label("Samples");
-        let mut g = app.shared.lock().unwrap();
+        let mut g = app.sessions[active].shared.lock().unwrap();
         ui.add(
             egui::DragValue::new(&mut g.max_samples)
                 .range(10..=1_000_000)
@@ -534,13 +789,18 @@ fn measure_ui(ui: &mut egui::Ui, app: &mut XcpApp) {
         .on_hover_text("Samples kept per measurement");
         drop(g);
         ui.separator();
-        let recording = app.shared.lock().unwrap().recording.clone();
+        let recording = app.sessions[active]
+            .shared
+            .lock()
+            .unwrap()
+            .recording
+            .clone();
         if ui
             .checkbox(&mut app.record, "Record")
             .on_hover_text("Log DAQ samples to an MDF 4 file")
             .changed()
         {
-            let _ = app
+            let _ = app.sessions[active]
                 .tx
                 .send(Command::Record(app.record.then(|| record_path(app))));
         }
@@ -559,13 +819,38 @@ fn measure_ui(ui: &mut egui::Ui, app: &mut XcpApp) {
             ui.colored_label(egui::Color32::RED, format!("● {f}"));
         }
     });
+    ui.horizontal(|ui| {
+        ui.label("Signals:");
+        if ui
+            .button("All")
+            .on_hover_text("Select every signal")
+            .clicked()
+        {
+            app.sessions[active].selected.fill(true);
+        }
+        if ui
+            .button("None")
+            .on_hover_text("Clear every signal")
+            .clicked()
+        {
+            app.sessions[active].selected.fill(false);
+        }
+        let n = app.sessions[active].selected.iter().filter(|s| **s).count();
+        ui.weak(format!("{n} of {} selected", module.measurements.len()));
+    });
     egui::ScrollArea::vertical()
         .max_height(160.0)
         .show(ui, |ui| {
             for (i, m) in module.measurements.iter().enumerate() {
-                let value = app.shared.lock().unwrap().values.get(&i).copied();
+                let value = app.sessions[active]
+                    .shared
+                    .lock()
+                    .unwrap()
+                    .values
+                    .get(&i)
+                    .copied();
                 ui.horizontal(|ui| {
-                    ui.checkbox(&mut app.selected[i], &m.name);
+                    ui.checkbox(&mut app.sessions[active].selected[i], &m.name);
                     ui.label(format!("0x{:08X} {}", m.address, m.datatype));
                     if let Some(v) = value {
                         ui.label(format!("{v:.4} {}", m.unit));
@@ -573,10 +858,16 @@ fn measure_ui(ui: &mut egui::Ui, app: &mut XcpApp) {
                 });
             }
         });
-    let samples = app.shared.lock().unwrap().samples.clone();
+    let samples = app.sessions[active].shared.lock().unwrap().samples.clone();
     let latest = samples
         .iter()
-        .filter(|(i, _)| app.selected.get(**i).copied().unwrap_or(false))
+        .filter(|(i, _)| {
+            app.sessions[active]
+                .selected
+                .get(**i)
+                .copied()
+                .unwrap_or(false)
+        })
         .filter_map(|(_, pts)| pts.last().map(|p| p[0]))
         .fold(None, |acc: Option<f64>, t| {
             Some(acc.map_or(t, |a| a.max(t)))
@@ -600,7 +891,7 @@ fn measure_ui(ui: &mut egui::Ui, app: &mut XcpApp) {
     let mut zoomed = false;
     let shown = plot_cfg.show(ui, |plot| {
         for (i, m) in module.measurements.iter().enumerate() {
-            if !app.selected[i] {
+            if !app.sessions[active].selected[i] {
                 continue;
             }
             if let Some(pts) = samples.get(&i) {
@@ -695,41 +986,59 @@ fn drag_zoom(plot: &mut egui_plot::PlotUi, mode: ZoomMode, from: &mut Option<Plo
 }
 
 fn cal_ui(ui: &mut egui::Ui, app: &mut XcpApp) {
-    let chars: Vec<Characteristic> = app
-        .shared
-        .lock()
-        .unwrap()
-        .module
-        .as_ref()
-        .map(|m| m.characteristics.clone())
-        .unwrap_or_default();
+    let s = &mut app.sessions[app.active];
+    let (chars, read, gen_) = {
+        let g = s.shared.lock().unwrap();
+        let chars: Vec<Characteristic> = g
+            .module
+            .as_ref()
+            .map(|m| m.characteristics.clone())
+            .unwrap_or_default();
+        (chars, g.cal_read.clone(), g.cal_gen)
+    };
     if chars.is_empty() {
         ui.label("No characteristics in the A2L.");
         return;
     }
-    for (i, c) in chars.iter().enumerate() {
-        let text = app.cal_text.entry(i).or_insert_with(|| "0".into());
-        ui.horizontal(|ui| {
-            ui.label(format!("{} ({})", c.name, c.datatype));
-            ui.text_edit_singleline(text);
-            if ui.button("Write").clicked() {
-                let _ = app.tx.send(Command::Write {
-                    index: i,
-                    text: text.clone(),
-                });
+    // New values read from the server replace the text boxes.
+    if gen_ != s.cal_gen {
+        s.cal_gen = gen_;
+        for (i, v) in read.iter().enumerate() {
+            if let Some(v) = v {
+                s.cal_text.insert(i, format!("{v}"));
             }
-        });
-        if c.length > datatype_size(&c.datatype) {
-            ui.label(format!(
-                "array of {} bytes at 0x{:08X}; the value writes the first element",
-                c.length, c.address
-            ));
         }
     }
+    egui::ScrollArea::vertical().id_salt("cal").show(ui, |ui| {
+        for (i, c) in chars.iter().enumerate() {
+            let text = s.cal_text.entry(i).or_insert_with(|| "0".into());
+            ui.horizontal(|ui| {
+                ui.label(format!("{} ({})", c.name, c.datatype));
+                ui.text_edit_singleline(text);
+                if ui.button("Write").clicked() {
+                    let _ = s.tx.send(Command::Write {
+                        index: i,
+                        text: text.clone(),
+                    });
+                }
+                match read.get(i).copied().flatten() {
+                    Some(v) => ui.weak(format!("read {v}")),
+                    None => ui.weak("not read"),
+                };
+            });
+            if c.length > datatype_size(&c.datatype) {
+                ui.label(format!(
+                    "array of {} bytes at 0x{:08X}; the value writes the first element",
+                    c.length, c.address
+                ));
+            }
+        }
+    });
 }
 
 fn daq_ui(ui: &mut egui::Ui, app: &mut XcpApp) {
-    let g = app.shared.lock().unwrap();
+    let active = app.active;
+    let g = app.sessions[active].shared.lock().unwrap();
     ui.label("Events");
     for ev in &g.events {
         ui.label(ev);
@@ -741,7 +1050,8 @@ fn daq_ui(ui: &mut egui::Ui, app: &mut XcpApp) {
 }
 
 fn log_ui(ui: &mut egui::Ui, app: &mut XcpApp) {
-    let log = app.shared.lock().unwrap().log.clone();
+    let active = app.active;
+    let log = app.sessions[active].shared.lock().unwrap().log.clone();
     egui::ScrollArea::vertical().show(ui, |ui| {
         for line in log.iter().rev().take(200) {
             ui.label(line);
@@ -823,7 +1133,7 @@ fn list_devices(kind: &str) -> Vec<String> {
 }
 
 /// Load an A2L, MAP or SYM file into the shared module and log the result.
-fn load_module(app: &mut XcpApp, path: &std::path::Path) {
+fn load_module(app: &mut Session, path: &std::path::Path) {
     let path_s = path.display().to_string();
     let loaded = if path_s.ends_with(".map") || path_s.ends_with(".sym") {
         xcp_a2l::load_paths(
@@ -845,30 +1155,38 @@ fn load_module(app: &mut XcpApp, path: &std::path::Path) {
                 module.measurements.len()
             ));
             g.module = Some(module);
-            g.a2l_path = Some(path.to_path_buf());
+            drop(g);
+            app.path = Some(path.to_path_buf());
         }
         Err(e) => app.shared.lock().unwrap().log(format!("A2L: {e}")),
     }
 }
 
-/// Parse `--<name>=<value>` or `--<name> <value>` from the command line.
+/// The first `--<name>=<value>` or `--<name> <value>` on the command line.
 fn arg_value(name: &str) -> Option<std::path::PathBuf> {
+    arg_values(name).into_iter().next()
+}
+
+/// Every `--<name>=<value>` or `--<name> <value>` on the command line, in order.
+fn arg_values(name: &str) -> Vec<std::path::PathBuf> {
+    let mut out = Vec::new();
     let mut args = std::env::args().skip(1);
     let prefix = format!("{name}=");
     while let Some(a) = args.next() {
         if let Some(p) = a.strip_prefix(&prefix) {
-            return Some(p.into());
-        }
-        if a == name {
-            return args.next().map(Into::into);
+            out.push(p.into());
+        } else if a == name
+            && let Some(v) = args.next()
+        {
+            out.push(v.into());
         }
     }
-    None
+    out
 }
 
 /// Queue the session's connect, writes, recording and DAQ start on the
 /// worker; it runs them in order. Returns the selection as GUI checkboxes.
-fn startup(app: &XcpApp, cfg: &config::Config) -> Result<Vec<bool>, String> {
+fn startup(app: &Session, cfg: &config::Config) -> Result<Vec<bool>, String> {
     let mut module = app
         .shared
         .lock()
@@ -896,10 +1214,12 @@ fn startup(app: &XcpApp, cfg: &config::Config) -> Result<Vec<bool>, String> {
     for i in &selected {
         mask[*i] = true;
     }
+    let opts = app.opts()?;
     let _ = app.tx.send(Command::Connect {
         kind: app.kind.clone(),
         target: app.target.clone(),
         module: Box::new(module),
+        opts,
     });
     for w in writes {
         let _ = app.tx.send(w);
@@ -914,7 +1234,7 @@ fn startup(app: &XcpApp, cfg: &config::Config) -> Result<Vec<bool>, String> {
 }
 
 /// Run the session without a window, printing the log. Returns the exit code.
-fn run_headless(app: &XcpApp, cfg: &config::Config) -> i32 {
+fn run_headless(app: &Session, cfg: &config::Config) -> i32 {
     let mut printed = 0;
     let print_log = |printed: &mut usize| {
         let g = app.shared.lock().unwrap();
@@ -998,7 +1318,11 @@ fn run_headless(app: &XcpApp, cfg: &config::Config) -> i32 {
     0
 }
 
-fn open_transport(kind: &str, target: &str) -> Result<Box<dyn Transport>, String> {
+fn open_transport(
+    kind: &str,
+    target: &str,
+    opts: &ConnectOpts,
+) -> Result<Box<dyn Transport>, String> {
     match kind {
         "TCP" => TcpTransport::connect(target, Duration::from_secs(2))
             .map(|t| Box::new(t) as Box<dyn Transport>)
@@ -1010,9 +1334,9 @@ fn open_transport(kind: &str, target: &str) -> Result<Box<dyn Transport>, String
             let driver = SocketCan::open(target).map_err(|e| e.to_string())?;
             let t = CanTransport {
                 driver,
-                tx_id: 0x7E0,
-                rx_id: 0x7E1,
-                extended: false,
+                tx_id: opts.cto_id,
+                rx_id: opts.dto_id,
+                extended: opts.extended,
                 pad: true,
             };
             Ok(Box::new(t))
@@ -1029,7 +1353,16 @@ fn worker(rx: std::sync::mpsc::Receiver<Command>, shared: Arc<Mutex<Shared>>) {
     let mut rec = Recorder::default();
     let mut running: Vec<usize> = Vec::new();
     loop {
-        while let Ok(cmd) = rx.try_recv() {
+        loop {
+            let cmd = match rx.try_recv() {
+                Ok(cmd) => cmd,
+                Err(std::sync::mpsc::TryRecvError::Empty) => break,
+                // The session was removed: its Disconnect has run already.
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                    rec.stop(&shared);
+                    return;
+                }
+            };
             match cmd {
                 Command::Disconnect => {
                     if let Some(m) = master.as_mut() {
@@ -1045,15 +1378,17 @@ fn worker(rx: std::sync::mpsc::Receiver<Command>, shared: Arc<Mutex<Shared>>) {
                     kind,
                     target,
                     module: loaded,
+                    opts,
                 } => {
                     module = Some((*loaded).clone());
                     decoder = None;
-                    match open_transport(&kind, &target) {
+                    match open_transport(&kind, &target, &opts) {
                         Ok(transport) => {
                             let mut m = XcpMaster::new(transport);
-                            match m.connect() {
+                            match m.connect_mode(opts.mode) {
                                 Ok(info) => {
                                     let id = m.get_id(0).unwrap_or_default();
+                                    let (cal_read, failed) = read_characteristics(&mut m, &loaded);
                                     let events = m
                                         .get_daq_info()
                                         .ok()
@@ -1082,6 +1417,18 @@ fn worker(rx: std::sync::mpsc::Receiver<Command>, shared: Arc<Mutex<Shared>>) {
                                             )
                                         })
                                         .collect();
+                                    let n = cal_read.iter().flatten().count();
+                                    if !cal_read.is_empty() {
+                                        g.log(format!(
+                                            "read {n} of {} characteristic(s) from memory",
+                                            cal_read.len()
+                                        ));
+                                    }
+                                    if let Some(e) = failed {
+                                        g.log(format!("UPLOAD: {e}"));
+                                    }
+                                    g.cal_read = cal_read;
+                                    g.cal_gen += 1;
                                     g.module = Some(*loaded);
                                     g.daq_running = false;
                                     g.t0 = None;
@@ -1264,6 +1611,27 @@ impl Recorder {
             Err(e) => g.log(format!("record {file}: {e}")),
         }
     }
+}
+
+/// Read every characteristic's current value from the server. Returns one
+/// entry per characteristic (None where the read failed) and the first error.
+fn read_characteristics(m: &mut XcpMaster, module: &Module) -> (Vec<Option<f64>>, Option<String>) {
+    let mut first_err = None;
+    let values = module
+        .characteristics
+        .iter()
+        .map(|c| {
+            let size = datatype_size(&c.datatype).max(1);
+            match m.read_memory(c.address as u32, 0, size) {
+                Ok(bytes) => Some(decode_value(&bytes, &c.datatype, module.little_endian)),
+                Err(e) => {
+                    first_err.get_or_insert_with(|| format!("{}: {e}", c.name));
+                    None
+                }
+            }
+        })
+        .collect();
+    (values, first_err)
 }
 
 fn start_daq(
