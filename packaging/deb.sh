@@ -25,7 +25,7 @@ client=${CLIENT_DIR:-$root/client}
 demo_c=${DEMO_C_DIR:-$root/server-c}
 demo_rust=${DEMO_RUST_DIR:-$root/server-rust}
 
-pkg=e200-tooling
+pkg=xcp-tools
 maintainer='dapperfu <dapperfu@users.noreply.github.com>'
 # Libraries xcp-client loads with dlopen. dpkg-shlibdeps does not see them.
 recommends='libdbus-1-3, libegl1, libvulkan1, libwayland-client0, libwayland-egl1, libx11-6, libx11-xcb1, libxcb1, libxcursor1, libxi6, libxkbcommon0, libxkbcommon-x11-0'
@@ -121,7 +121,7 @@ for triple in "$demo_c:xcp_demo_c:$demo_c_a2l" "$demo_rust:xcp-demo-rust:$demo_r
 done
 
 sed "s|@PREFIX@|$prefix|g" > "$stage/etc/profile.d/xcp-tools.sh" <<'EOF'
-# Host tools from the e200-tooling package.
+# Host tools from the xcp-tools package.
 # Login shells source this file and prepend @PREFIX@/bin to PATH.
 # /usr/bin also links xcp-a2l, xcp-client and the demo servers, so those commands are on the
 # default PATH for programs that do not source /etc/profile.
@@ -210,6 +210,8 @@ Maintainer: $maintainer
 Installed-Size: $size
 Depends: $depends
 Recommends: $recommends
+Replaces: e200-tooling
+Breaks: e200-tooling
 Homepage: https://github.com/dapperfu/xcp-tooling
 Description: Host tools for XCP measurement and calibration
  xcp-a2l writes an A2L file from a firmware ELF, linker map and nm listing.
