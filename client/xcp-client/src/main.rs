@@ -565,14 +565,6 @@ fn connect_ui(ui: &mut egui::Ui, app: &mut XcpApp) {
                 ui.colored_label(egui::Color32::RED, format!("invalid {e}"));
                 ui.end_row();
             }
-
-            ui.label("Description:");
-            if ui.button("Replace A2L or MAP").clicked()
-                && let Some(path) = rfd::FileDialog::new().pick_file()
-            {
-                load_module(s, &path);
-            }
-            ui.end_row();
         });
     ui.add_space(8.0);
     ui.horizontal(|ui| {
@@ -614,7 +606,9 @@ fn connect(s: &mut Session) {
         .module
         .clone()
         .unwrap_or_else(simulator_module);
-    s.selected = vec![true; module.measurements.len()];
+    if s.selected.len() != module.measurements.len() {
+        s.selected = vec![false; module.measurements.len()];
+    }
     let _ = s.tx.send(Command::Connect {
         kind: s.kind.clone(),
         target: s.target.clone(),
@@ -631,6 +625,13 @@ fn start_selected(s: &Session) {
         .filter(|(_, on)| **on)
         .map(|(i, _)| i)
         .collect();
+    if selected.is_empty() {
+        s.shared
+            .lock()
+            .unwrap()
+            .log("DAQ: no signals selected".into());
+        return;
+    }
     let _ = s.tx.send(Command::Start { selected });
 }
 
@@ -758,7 +759,9 @@ fn measure_ui(ui: &mut egui::Ui, app: &mut XcpApp) {
         return;
     };
     if app.sessions[active].selected.len() != module.measurements.len() {
-        app.sessions[active].selected = vec![true; module.measurements.len()];
+        app.sessions[active]
+            .selected
+            .resize(module.measurements.len(), false);
     }
     ui.horizontal(|ui| {
         let running = app.sessions[active].shared.lock().unwrap().daq_running;
@@ -1147,7 +1150,7 @@ fn load_module(app: &mut Session, path: &std::path::Path) {
     };
     match loaded {
         Ok(module) => {
-            app.selected = vec![true; module.measurements.len()];
+            app.selected = vec![false; module.measurements.len()];
             app.cal_text.clear();
             let mut g = app.shared.lock().unwrap();
             g.log(format!(
