@@ -68,7 +68,7 @@ volatile float XCP_CAL(sine_frequency);   /* set to 1 Hz at start */</code></pre
 <pre><code>make run-demo-c     # bring up vcan0, build, write demo.a2l, run
 make run-client-c   # second terminal: xcp-client with server-c/client.toml</code></pre>
   <p>From the <code>.deb</code>: <code>xcp_demo_c vcan0</code>, then
-  <code>xcp-client --config /opt/e200-tooling/share/examples/server-c/client.toml</code>.</p>
+  <code>xcp-client --config /opt/xcp-tools/share/examples/server-c/client.toml</code>.</p>
   <figure>
     <img src="img/xcp-client-server-c.png" alt="xcp-client Measure tab plotting the three waves from xcp_demo_c">
     <figcaption>xcp-client on the Measure tab, 5 s of sine, square and sawtooth from <code>xcp_demo_c</code>.</figcaption>

@@ -39,14 +39,14 @@
   <h2>What is inside</h2>
   <table>
     <tr><th>Path</th><th>Contents</th></tr>
-    <tr><td><code>/opt/e200-tooling/bin/xcp-a2l</code></td><td><a href="xcp-a2l.html">A2L writer</a></td></tr>
-    <tr><td><code>/opt/e200-tooling/bin/xcp-client</code></td><td><a href="xcp-client.html">desktop client</a></td></tr>
-    <tr><td><code>/opt/e200-tooling/bin/xcp_demo_c</code></td><td><a href="demo-server-c.html">C demo server</a></td></tr>
-    <tr><td><code>/opt/e200-tooling/bin/xcp-demo-rust</code></td><td><a href="demo-server-rs.html">Rust demo server</a></td></tr>
-    <tr><td><code>/opt/e200-tooling/share/a2l/</code></td><td><code>xcp_demo_c.a2l</code> and <code>xcp-demo-rust.a2l</code>, the A2L of each demo server</td></tr>
-    <tr><td><code>/opt/e200-tooling/share/examples/server-c/</code>, <code>…/server-rust/</code></td><td>Each demo's <code>client.toml</code>, pointed at its A2L in <code>share/a2l</code></td></tr>
+    <tr><td><code>/opt/xcp-tools/bin/xcp-a2l</code></td><td><a href="xcp-a2l.html">A2L writer</a></td></tr>
+    <tr><td><code>/opt/xcp-tools/bin/xcp-client</code></td><td><a href="xcp-client.html">desktop client</a></td></tr>
+    <tr><td><code>/opt/xcp-tools/bin/xcp_demo_c</code></td><td><a href="demo-server-c.html">C demo server</a></td></tr>
+    <tr><td><code>/opt/xcp-tools/bin/xcp-demo-rust</code></td><td><a href="demo-server-rs.html">Rust demo server</a></td></tr>
+    <tr><td><code>/opt/xcp-tools/share/a2l/</code></td><td><code>xcp_demo_c.a2l</code> and <code>xcp-demo-rust.a2l</code>, the A2L of each demo server</td></tr>
+    <tr><td><code>/opt/xcp-tools/share/examples/server-c/</code>, <code>…/server-rust/</code></td><td>Each demo's <code>client.toml</code>, pointed at its A2L in <code>share/a2l</code></td></tr>
     <tr><td><code>/usr/bin/…</code></td><td>Links to all four programs, so they are on the default <code>PATH</code></td></tr>
-    <tr><td><code>/etc/profile.d/e200-tooling.sh</code></td><td>Prepends <code>/opt/e200-tooling/bin</code> to <code>PATH</code> for login shells</td></tr>
+    <tr><td><code>/etc/profile.d/e200-tooling.sh</code></td><td>Prepends <code>/opt/xcp-tools/bin</code> to <code>PATH</code> for login shells</td></tr>
   </table>
 </section>
 
@@ -62,7 +62,7 @@ sudo apt install ./build/deb/e200-tooling_*_*.deb</code></pre>
   <h2>Try the demos after installing</h2>
 <pre><code>sudo ip link add dev vcan0 type vcan; sudo ip link set up vcan0
 xcp-demo-rust vcan0 &amp;
-xcp-client --config /opt/e200-tooling/share/examples/server-rust/client.toml</code></pre>
+xcp-client --config /opt/xcp-tools/share/examples/server-rust/client.toml</code></pre>
   <p>The C demo works the same way with <code>xcp_demo_c</code> and <code>…/server-c/client.toml</code>.
   Both also listen on TCP and UDP port 5555.</p>
 </section>
