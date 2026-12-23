@@ -100,7 +100,7 @@ impl Session {
             daq_lines: Vec::new(),
             daq_running: false,
             t0: None,
-            max_samples: 500,
+            max_samples: 10_000,
             recording: None,
             cal_read: Vec::new(),
             cal_gen: 0,
@@ -133,6 +133,14 @@ impl Session {
                     .to_string_lossy()
                     .into_owned()
             },
+        )
+    }
+
+    /// File name without extension, used to prefix signal names.
+    fn stem(&self) -> String {
+        self.path.as_ref().map_or_else(
+            || "demo".to_string(),
+            |p| p.file_stem().unwrap_or_default().to_string_lossy().into_owned(),
         )
     }
 
@@ -228,6 +236,7 @@ enum ZoomMode {
 enum Tab {
     Connect,
     Measure,
+    Table,
     Calibrate,
     Daq,
     Log,
@@ -238,6 +247,7 @@ impl Tab {
         match self {
             Tab::Connect => "Connect",
             Tab::Measure => "Measure",
+            Tab::Table => "Table",
             Tab::Calibrate => "Calibrate",
             Tab::Daq => "DAQ",
             Tab::Log => "Log",
@@ -265,6 +275,7 @@ impl TabViewer for Viewer<'_> {
         match tab {
             Tab::Connect => connect_ui(ui, self.app),
             Tab::Measure => measure_ui(ui, self.app),
+            Tab::Table => table_ui(ui, self.app),
             Tab::Calibrate => cal_ui(ui, self.app),
             Tab::Daq => daq_ui(ui, self.app),
             Tab::Log => log_ui(ui, self.app),
@@ -299,6 +310,7 @@ Options:
         dock: DockState::new(vec![
             Tab::Connect,
             Tab::Measure,
+            Tab::Table,
             Tab::Calibrate,
             Tab::Daq,
             Tab::Log,
@@ -751,26 +763,58 @@ fn status_bar(ui: &mut egui::Ui, app: &XcpApp) {
         });
 }
 
+/// Every session with a loaded module, paired with its index.
+fn loaded(app: &XcpApp) -> Vec<(usize, Module)> {
+    app.sessions
+        .iter()
+        .enumerate()
+        .filter_map(|(k, s)| s.shared.lock().unwrap().module.clone().map(|m| (k, m)))
+        .collect()
+}
+
+/// Recording file for one session; prefixed with its stem when several run.
+fn record_path_for(app: &XcpApp, k: usize) -> String {
+    let path = record_path(app);
+    if app.sessions.len() < 2 {
+        return path;
+    }
+    let p = std::path::Path::new(&path);
+    let file = p.file_name().unwrap_or_default().to_string_lossy();
+    p.with_file_name(format!("{}_{file}", app.sessions[k].stem()))
+        .display()
+        .to_string()
+}
+
 fn measure_ui(ui: &mut egui::Ui, app: &mut XcpApp) {
-    let active = app.active;
-    let module = app.sessions[active].shared.lock().unwrap().module.clone();
-    let Some(module) = module else {
+    let modules = loaded(app);
+    if modules.is_empty() {
         ui.label("Connect and load an A2L first.");
         return;
-    };
-    if app.sessions[active].selected.len() != module.measurements.len() {
-        app.sessions[active]
-            .selected
-            .resize(module.measurements.len(), false);
+    }
+    for (k, module) in &modules {
+        let sel = &mut app.sessions[*k].selected;
+        if sel.len() != module.measurements.len() {
+            sel.resize(module.measurements.len(), false);
+        }
     }
     ui.horizontal(|ui| {
-        let running = app.sessions[active].shared.lock().unwrap().daq_running;
+        let running = app
+            .sessions
+            .iter()
+            .any(|s| s.shared.lock().unwrap().daq_running);
         if running {
             if ui.button("Stop DAQ").clicked() {
-                let _ = app.sessions[active].tx.send(Command::Stop);
+                for s in &app.sessions {
+                    let _ = s.tx.send(Command::Stop);
+                }
             }
         } else if ui.button("Start DAQ").clicked() {
-            start_selected(&app.sessions[active]);
+            for (k, _) in &modules {
+                let s = &app.sessions[*k];
+                if s.selected.iter().any(|on| *on) {
+                    start_selected(s);
+                }
+            }
         }
         ui.separator();
         ui.checkbox(&mut app.auto_scroll, "Auto scroll");
@@ -783,29 +827,35 @@ fn measure_ui(ui: &mut egui::Ui, app: &mut XcpApp) {
         );
         ui.separator();
         ui.label("Samples");
-        let mut g = app.sessions[active].shared.lock().unwrap();
-        ui.add(
-            egui::DragValue::new(&mut g.max_samples)
-                .range(10..=1_000_000)
-                .speed(10),
-        )
-        .on_hover_text("Samples kept per measurement");
-        drop(g);
-        ui.separator();
-        let recording = app.sessions[active]
-            .shared
-            .lock()
-            .unwrap()
-            .recording
-            .clone();
+        let mut max = app.sessions[app.active].shared.lock().unwrap().max_samples;
         if ui
-            .checkbox(&mut app.record, "Record")
-            .on_hover_text("Log DAQ samples to an MDF 4 file")
+            .add(
+                egui::DragValue::new(&mut max)
+                    .range(10..=1_000_000)
+                    .speed(10),
+            )
+            .on_hover_text("Samples kept per measurement")
             .changed()
         {
-            let _ = app.sessions[active]
-                .tx
-                .send(Command::Record(app.record.then(|| record_path(app))));
+            for s in &app.sessions {
+                s.shared.lock().unwrap().max_samples = max;
+            }
+        }
+        ui.separator();
+        let recording: Vec<String> = app
+            .sessions
+            .iter()
+            .filter_map(|s| s.shared.lock().unwrap().recording.clone())
+            .collect();
+        if ui
+            .checkbox(&mut app.record, "Record")
+            .on_hover_text("Log DAQ samples to an MDF 4 file per server")
+            .changed()
+        {
+            for k in 0..app.sessions.len() {
+                let file = app.record.then(|| record_path_for(app, k));
+                let _ = app.sessions[k].tx.send(Command::Record(file));
+            }
         }
         ui.label("Folder");
         ui.add_enabled(
@@ -818,59 +868,65 @@ fn measure_ui(ui: &mut egui::Ui, app: &mut XcpApp) {
             egui::TextEdit::singleline(&mut app.record_file).desired_width(220.0),
         )
         .on_hover_text("{date} {time} {datetime} are substituted when recording starts");
-        if let Some(f) = recording {
+        for f in recording {
             ui.colored_label(egui::Color32::RED, format!("● {f}"));
         }
     });
+    let total: usize = modules.iter().map(|(_, m)| m.measurements.len()).sum();
     ui.horizontal(|ui| {
         ui.label("Signals:");
-        if ui
-            .button("All")
-            .on_hover_text("Select every signal")
-            .clicked()
-        {
-            app.sessions[active].selected.fill(true);
+        if ui.button("All").on_hover_text("Select every signal").clicked() {
+            for s in &mut app.sessions {
+                s.selected.fill(true);
+            }
         }
-        if ui
-            .button("None")
-            .on_hover_text("Clear every signal")
-            .clicked()
-        {
-            app.sessions[active].selected.fill(false);
+        if ui.button("None").on_hover_text("Clear every signal").clicked() {
+            for s in &mut app.sessions {
+                s.selected.fill(false);
+            }
         }
-        let n = app.sessions[active].selected.iter().filter(|s| **s).count();
-        ui.weak(format!("{n} of {} selected", module.measurements.len()));
+        let n: usize = app
+            .sessions
+            .iter()
+            .map(|s| s.selected.iter().filter(|on| **on).count())
+            .sum();
+        ui.weak(format!("{n} of {total} selected"));
     });
     egui::ScrollArea::vertical()
         .max_height(160.0)
         .show(ui, |ui| {
-            for (i, m) in module.measurements.iter().enumerate() {
-                let value = app.sessions[active]
-                    .shared
-                    .lock()
-                    .unwrap()
-                    .values
-                    .get(&i)
-                    .copied();
-                ui.horizontal(|ui| {
-                    ui.checkbox(&mut app.sessions[active].selected[i], &m.name);
-                    ui.label(format!("0x{:08X} {}", m.address, m.datatype));
-                    if let Some(v) = value {
-                        ui.label(format!("{v:.4} {}", m.unit));
-                    }
-                });
+            for (k, module) in &modules {
+                let stem = app.sessions[*k].stem();
+                let values = app.sessions[*k].shared.lock().unwrap().values.clone();
+                for (i, m) in module.measurements.iter().enumerate() {
+                    ui.horizontal(|ui| {
+                        ui.checkbox(
+                            &mut app.sessions[*k].selected[i],
+                            format!("{stem}:{}", m.name),
+                        );
+                        ui.label(format!("0x{:08X} {}", m.address, m.datatype));
+                        if let Some(v) = values.get(&i) {
+                            ui.label(format!("{v:.4} {}", m.unit));
+                        }
+                    });
+                }
             }
         });
-    let samples = app.sessions[active].shared.lock().unwrap().samples.clone();
-    let latest = samples
+    let mut lines: Vec<(String, Vec<[f64; 2]>)> = Vec::new();
+    for (k, module) in &modules {
+        let s = &app.sessions[*k];
+        let stem = s.stem();
+        let g = s.shared.lock().unwrap();
+        for (i, m) in module.measurements.iter().enumerate() {
+            if s.selected[i]
+                && let Some(pts) = g.samples.get(&i)
+            {
+                lines.push((format!("{stem}:{}", m.name), pts.clone()));
+            }
+        }
+    }
+    let latest = lines
         .iter()
-        .filter(|(i, _)| {
-            app.sessions[active]
-                .selected
-                .get(**i)
-                .copied()
-                .unwrap_or(false)
-        })
         .filter_map(|(_, pts)| pts.last().map(|p| p[0]))
         .fold(None, |acc: Option<f64>, t| {
             Some(acc.map_or(t, |a| a.max(t)))
@@ -893,13 +949,8 @@ fn measure_ui(ui: &mut egui::Ui, app: &mut XcpApp) {
     let mut zoom_from = app.zoom_from;
     let mut zoomed = false;
     let shown = plot_cfg.show(ui, |plot| {
-        for (i, m) in module.measurements.iter().enumerate() {
-            if !app.sessions[active].selected[i] {
-                continue;
-            }
-            if let Some(pts) = samples.get(&i) {
-                plot.line(Line::new(&m.name, PlotPoints::from(pts.clone())));
-            }
+        for (name, pts) in lines {
+            plot.line(Line::new(name, PlotPoints::from(pts)));
         }
         if auto_scroll && let Some(t) = latest {
             // Follow the newest sample; keep the y axis fitted to the data.
@@ -919,6 +970,51 @@ fn measure_ui(ui: &mut egui::Ui, app: &mut XcpApp) {
     if r.dragged() || (r.hovered() && ui.input(|i| i.smooth_scroll_delta != egui::Vec2::ZERO)) {
         app.auto_scroll = false;
     }
+}
+
+/// The selected measurements' latest values as a table.
+fn table_ui(ui: &mut egui::Ui, app: &mut XcpApp) {
+    let modules = loaded(app);
+    let mut rows = 0;
+    egui::ScrollArea::both().id_salt("table").show(ui, |ui| {
+        egui::Grid::new("value_table")
+            .num_columns(5)
+            .striped(true)
+            .spacing([24.0, 4.0])
+            .show(ui, |ui| {
+                for h in ["Signal", "Value", "Unit", "Time (s)", "Samples"] {
+                    ui.strong(h);
+                }
+                ui.end_row();
+                for (k, module) in &modules {
+                    let s = &app.sessions[*k];
+                    let stem = s.stem();
+                    let g = s.shared.lock().unwrap();
+                    for (i, m) in module.measurements.iter().enumerate() {
+                        if !s.selected.get(i).copied().unwrap_or(false) {
+                            continue;
+                        }
+                        rows += 1;
+                        let pts = g.samples.get(&i);
+                        ui.label(format!("{stem}:{}", m.name));
+                        match g.values.get(&i) {
+                            Some(v) => ui.monospace(format!("{v:.4}")),
+                            None => ui.weak("—"),
+                        };
+                        ui.label(&m.unit);
+                        match pts.and_then(|p| p.last()) {
+                            Some(p) => ui.monospace(format!("{:.3}", p[0])),
+                            None => ui.weak("—"),
+                        };
+                        ui.monospace(format!("{}", pts.map_or(0, Vec::len)));
+                        ui.end_row();
+                    }
+                }
+            });
+        if rows == 0 {
+            ui.label("Select measurements on the Measure tab.");
+        }
+    });
 }
 
 /// Left-drag zoom on the plot: draw the selection while dragging and apply
@@ -989,54 +1085,60 @@ fn drag_zoom(plot: &mut egui_plot::PlotUi, mode: ZoomMode, from: &mut Option<Plo
 }
 
 fn cal_ui(ui: &mut egui::Ui, app: &mut XcpApp) {
-    let s = &mut app.sessions[app.active];
-    let (chars, read, gen_) = {
-        let g = s.shared.lock().unwrap();
-        let chars: Vec<Characteristic> = g
-            .module
-            .as_ref()
-            .map(|m| m.characteristics.clone())
-            .unwrap_or_default();
-        (chars, g.cal_read.clone(), g.cal_gen)
-    };
-    if chars.is_empty() {
-        ui.label("No characteristics in the A2L.");
-        return;
-    }
-    // New values read from the server replace the text boxes.
-    if gen_ != s.cal_gen {
-        s.cal_gen = gen_;
-        for (i, v) in read.iter().enumerate() {
-            if let Some(v) = v {
-                s.cal_text.insert(i, format!("{v}"));
-            }
-        }
-    }
+    let mut any = false;
     egui::ScrollArea::vertical().id_salt("cal").show(ui, |ui| {
-        for (i, c) in chars.iter().enumerate() {
-            let text = s.cal_text.entry(i).or_insert_with(|| "0".into());
-            ui.horizontal(|ui| {
-                ui.label(format!("{} ({})", c.name, c.datatype));
-                ui.text_edit_singleline(text);
-                if ui.button("Write").clicked() {
-                    let _ = s.tx.send(Command::Write {
-                        index: i,
-                        text: text.clone(),
-                    });
+        for s in &mut app.sessions {
+            let (chars, read, gen_) = {
+                let g = s.shared.lock().unwrap();
+                let chars: Vec<Characteristic> = g
+                    .module
+                    .as_ref()
+                    .map(|m| m.characteristics.clone())
+                    .unwrap_or_default();
+                (chars, g.cal_read.clone(), g.cal_gen)
+            };
+            if chars.is_empty() {
+                continue;
+            }
+            any = true;
+            // New values read from the server replace the text boxes.
+            if gen_ != s.cal_gen {
+                s.cal_gen = gen_;
+                for (i, v) in read.iter().enumerate() {
+                    if let Some(v) = v {
+                        s.cal_text.insert(i, format!("{v}"));
+                    }
                 }
-                match read.get(i).copied().flatten() {
-                    Some(v) => ui.weak(format!("read {v}")),
-                    None => ui.weak("not read"),
-                };
-            });
-            if c.length > datatype_size(&c.datatype) {
-                ui.label(format!(
-                    "array of {} bytes at 0x{:08X}; the value writes the first element",
-                    c.length, c.address
-                ));
+            }
+            let stem = s.stem();
+            for (i, c) in chars.iter().enumerate() {
+                let text = s.cal_text.entry(i).or_insert_with(|| "0".into());
+                ui.horizontal(|ui| {
+                    ui.label(format!("{stem}:{} ({})", c.name, c.datatype));
+                    ui.add(egui::TextEdit::singleline(text).id_salt((&stem, i)));
+                    if ui.button("Write").clicked() {
+                        let _ = s.tx.send(Command::Write {
+                            index: i,
+                            text: text.clone(),
+                        });
+                    }
+                    match read.get(i).copied().flatten() {
+                        Some(v) => ui.weak(format!("read {v}")),
+                        None => ui.weak("not read"),
+                    };
+                });
+                if c.length > datatype_size(&c.datatype) {
+                    ui.label(format!(
+                        "array of {} bytes at 0x{:08X}; the value writes the first element",
+                        c.length, c.address
+                    ));
+                }
             }
         }
     });
+    if !any {
+        ui.label("No characteristics in the A2L.");
+    }
 }
 
 fn daq_ui(ui: &mut egui::Ui, app: &mut XcpApp) {
