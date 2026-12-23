@@ -7,7 +7,7 @@
 # A2L goes to ${DEB_PREFIX}/share/a2l/<program>.a2l and its client.toml, pointed
 # at that A2L, to ${DEB_PREFIX}/share/examples/<demo>. All are
 # installed under ${DEB_PREFIX} (default /opt/xcp-tools). /usr/bin links
-# each command onto the default PATH, and /etc/profile.d/e200-tooling.sh
+# each command onto the default PATH, and /etc/profile.d/xcp-tools.sh
 # prepends ${DEB_PREFIX}/bin for login shells.
 #
 # `make deb` sets DEB_PREFIX, DEB_DEST and CLIENT_DIR and runs this script.
@@ -120,7 +120,7 @@ for triple in "$demo_c:xcp_demo_c:$demo_c_a2l" "$demo_rust:xcp-demo-rust:$demo_r
     }
 done
 
-sed "s|@PREFIX@|$prefix|g" > "$stage/etc/profile.d/e200-tooling.sh" <<'EOF'
+sed "s|@PREFIX@|$prefix|g" > "$stage/etc/profile.d/xcp-tools.sh" <<'EOF'
 # Host tools from the e200-tooling package.
 # Login shells source this file and prepend @PREFIX@/bin to PATH.
 # /usr/bin also links xcp-a2l, xcp-client and the demo servers, so those commands are on the
@@ -133,8 +133,8 @@ if [ -d @PREFIX@/bin ]; then
     export PATH
 fi
 EOF
-chmod 0644 "$stage/etc/profile.d/e200-tooling.sh"
-sh -n "$stage/etc/profile.d/e200-tooling.sh"
+chmod 0644 "$stage/etc/profile.d/xcp-tools.sh"
+sh -n "$stage/etc/profile.d/xcp-tools.sh"
 
 {
     echo "xcp-tooling host tools (xcp-a2l, xcp-client) and demo servers."
@@ -157,7 +157,7 @@ gzip -n -9 -c "$changelog" > "$stage/usr/share/doc/$pkg/changelog.Debian.gz"
 rm -f "$changelog"
 chmod 0644 "$stage/usr/share/doc/$pkg/changelog.Debian.gz"
 
-printf '%s\n' /etc/profile.d/e200-tooling.sh > "$stage/DEBIAN/conffiles"
+printf '%s\n' /etc/profile.d/xcp-tools.sh > "$stage/DEBIAN/conffiles"
 chmod 0644 "$stage/DEBIAN/conffiles"
 find "$stage" -type d -exec chmod 0755 {} +
 
@@ -248,7 +248,7 @@ done
 for name in server-c server-rust; do
     require_in_package ".$prefix/share/examples/$name/client.toml"
 done
-require_in_package "./etc/profile.d/e200-tooling.sh"
+require_in_package "./etc/profile.d/xcp-tools.sh"
 
 dpkg-deb -x "$out" "$extract"
 link=$(readlink "$extract/usr/bin/xcp-a2l")
@@ -265,7 +265,7 @@ fi
 "$extract$prefix/bin/xcp-a2l" --help >/dev/null 2>&1
 
 test_profile=$dest/profile-test.sh
-sed "s|$prefix|$extract$prefix|g" "$extract/etc/profile.d/e200-tooling.sh" > "$test_profile"
+sed "s|$prefix|$extract$prefix|g" "$extract/etc/profile.d/xcp-tools.sh" > "$test_profile"
 sh -n "$test_profile"
 resolved=$(env -i PATH="/usr/bin:/bin" sh -c '. "$1"; . "$1"; command -v xcp-a2l' sh "$test_profile")
 if [ "$resolved" != "$extract$prefix/bin/xcp-a2l" ]; then
