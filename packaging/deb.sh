@@ -6,7 +6,7 @@
 # servers those of server-c/build and server-rust/target/release. Each demo's
 # A2L goes to ${DEB_PREFIX}/share/a2l/<program>.a2l and its client.toml, pointed
 # at that A2L, to ${DEB_PREFIX}/share/examples/<demo>. All are
-# installed under ${DEB_PREFIX} (default /opt/e200-tooling). /usr/bin links
+# installed under ${DEB_PREFIX} (default /opt/xcp-tools). /usr/bin links
 # each command onto the default PATH, and /etc/profile.d/e200-tooling.sh
 # prepends ${DEB_PREFIX}/bin for login shells.
 #
@@ -19,7 +19,7 @@
 set -eu
 
 root=$(CDPATH= cd -- "$(dirname "$0")/.." && pwd)
-prefix=${DEB_PREFIX:-/opt/e200-tooling}
+prefix=${DEB_PREFIX:-/opt/xcp-tools}
 dest=${DEB_DEST:-$root/build/deb}
 client=${CLIENT_DIR:-$root/client}
 demo_c=${DEMO_C_DIR:-$root/server-c}

@@ -12,7 +12,7 @@
 #   BUILD_TYPE  CMake build type of the server (default: RelWithDebInfo)
 #   PORT        TCP and UDP port of the demo ECU (default: 5555)
 #   PREFIX      where `make install` puts the tools (default: ~/.cargo)
-#   DEB_PREFIX  prefix of the host tools inside the .deb (default: /opt/e200-tooling)
+#   DEB_PREFIX  prefix of the host tools inside the .deb (default: /opt/xcp-tools)
 #   RPI_ARCH    architecture of `make deb-rpi`: arm64 (default) or armhf
 #   DOCKER      the container command for `make deb-rpi` (default: docker)
 #   CMAKE, CARGO  the commands to use
@@ -23,7 +23,7 @@ CARGO      ?= cargo
 BUILD_TYPE ?= RelWithDebInfo
 PORT       ?= 5555
 PREFIX     ?= $(HOME)/.cargo
-DEB_PREFIX ?= /opt/e200-tooling
+DEB_PREFIX ?= /opt/xcp-tools
 DEB_DEST   ?= build/deb
 RPI_ARCH   ?= arm64
 DOCKER     ?= docker
