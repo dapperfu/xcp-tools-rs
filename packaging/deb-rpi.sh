@@ -1,5 +1,5 @@
 #!/bin/sh
-# Cross-build the e200-tooling .deb for a Raspberry Pi. `make deb-rpi` runs
+# Cross-build the xcp-tools .deb for a Raspberry Pi. `make deb-rpi` runs
 # this inside the image from packaging/rpi.Dockerfile, with the repository
 # mounted at the current directory.
 #
