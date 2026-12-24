@@ -53,7 +53,7 @@ pub fn read_transports(file: &object::File) -> Result<Vec<Transport>, String> {
             "{SYMBOL}: {size} bytes is not a whole number of {ENTRY}-byte entries"
         ));
     }
-    let bytes = symbol_bytes(file, sym.address(), size)
+    let bytes = symbol_bytes(file, &sym, size)
         .ok_or_else(|| format!("{SYMBOL}: no section holds its contents"))?;
     let little = file.is_little_endian();
     bytes
@@ -63,16 +63,13 @@ pub fn read_transports(file: &object::File) -> Result<Vec<Transport>, String> {
         .collect()
 }
 
-fn symbol_bytes<'a>(file: &'a object::File, address: u64, size: usize) -> Option<&'a [u8]> {
-    file.sections().find_map(|s| {
-        let start = s.address();
-        if address < start || address + size as u64 > start + s.size() {
-            return None;
-        }
-        let data = s.data().ok()?;
-        let off = (address - start) as usize;
-        data.get(off..off + size)
-    })
+/// The symbol's bytes, from its own section: in an object file every section starts at 0, so the
+/// address alone does not say which section holds it.
+fn symbol_bytes<'a>(file: &'a object::File, sym: &object::Symbol, size: usize) -> Option<&'a [u8]> {
+    let section = file.section_by_index(sym.section_index()?).ok()?;
+    let data = section.data().ok()?;
+    let off = sym.address().checked_sub(section.address())? as usize;
+    data.get(off..off.checked_add(size)?)
 }
 
 fn decode(index: usize, e: &[u8], little: bool) -> Result<Transport, String> {
