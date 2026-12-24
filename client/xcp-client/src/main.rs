@@ -243,6 +243,15 @@ enum Tab {
 }
 
 impl Tab {
+    const ALL: [Tab; 6] = [
+        Tab::Connect,
+        Tab::Measure,
+        Tab::Table,
+        Tab::Calibrate,
+        Tab::Daq,
+        Tab::Log,
+    ];
+
     fn title(&self) -> &'static str {
         match self {
             Tab::Connect => "Connect",
@@ -293,11 +302,19 @@ Options:
                     to add one server connection per file
   --config <file>   load a session file (TOML); see examples/*.toml
   --headless        run the session without a window (needs --config)
+  --transport <t>   simulator | tcp | serial | socketcan
+  --target <t>      host:port, serial port, or CAN interface (can0, vcan0)
+  --cto-id <id>     CAN id master -> slave (decimal or 0x hex)
+  --dto-id <id>     CAN id slave -> master
+  --extended        29-bit CAN identifiers
+  --mode <n>        CONNECT mode byte
+  --connect         connect at startup
+These override the session file's [connection] keys.
   -h, --help        show this help"
         );
         return Ok(());
     }
-    let cfg = match arg_value("--config").map(|p| config::Config::load(&p)) {
+    let mut cfg = match arg_value("--config").map(|p| config::Config::load(&p)) {
         None => config::Config::default(),
         Some(Ok(c)) => c,
         Some(Err(e)) => {
@@ -305,6 +322,10 @@ Options:
             std::process::exit(2);
         }
     };
+    if let Err(e) = apply_cli(&mut cfg) {
+        eprintln!("xcp-client: {e}");
+        std::process::exit(2);
+    }
     let headless = cfg.headless || std::env::args().any(|a| a == "--headless");
     let mut app = XcpApp {
         dock: DockState::new(vec![
@@ -348,6 +369,23 @@ Options:
         }
         if let Some(t) = &cfg.connection.target {
             s.target = t.clone();
+        }
+        let c = &cfg.connection;
+        if let Some(v) = &c.cto_id {
+            s.cto_id = v.text();
+        }
+        if let Some(v) = &c.dto_id {
+            s.dto_id = v.text();
+        }
+        if let Some(v) = c.extended {
+            s.extended = v;
+        }
+        if let Some(v) = &c.mode {
+            s.connect_mode = v.text();
+        }
+        if let Err(e) = s.opts() {
+            eprintln!("xcp-client: bad connection setting: {e}");
+            std::process::exit(2);
         }
         if let Some(path) = paths.get(k) {
             load_module(&mut s, path);
@@ -654,6 +692,22 @@ fn toolbar(ui: &mut egui::Ui, app: &mut XcpApp) {
         .frame(egui::Frame::new().inner_margin(egui::Margin::symmetric(8, 4)))
         .show(ui, |ui| {
             ui.horizontal(|ui| {
+                ui.menu_button("Windows", |ui| {
+                    // Each entry shows or hides its window; a closed one comes back here.
+                    for tab in Tab::ALL {
+                        let path = app.dock.find_tab(&tab);
+                        let mut open = path.is_some();
+                        if ui.checkbox(&mut open, tab.title()).changed() {
+                            match path {
+                                Some(p) => {
+                                    app.dock.remove_tab(p);
+                                }
+                                None => app.dock.push_to_first_leaf(tab),
+                            }
+                        }
+                    }
+                });
+                ui.separator();
                 if app.sessions.len() > 1 {
                     let names: Vec<String> = app.sessions.iter().map(Session::name).collect();
                     egui::ComboBox::from_id_salt("active_session")
@@ -797,6 +851,7 @@ fn measure_ui(ui: &mut egui::Ui, app: &mut XcpApp) {
             sel.resize(module.measurements.len(), false);
         }
     }
+    let before: Vec<Vec<bool>> = app.sessions.iter().map(|s| s.selected.clone()).collect();
     ui.horizontal(|ui| {
         let running = app
             .sessions
@@ -912,6 +967,15 @@ fn measure_ui(ui: &mut egui::Ui, app: &mut XcpApp) {
                 }
             }
         });
+    // A signal added or removed while DAQ runs: stop and start again with the new list.
+    for (s, was) in app.sessions.iter().zip(&before) {
+        if s.selected != *was && s.shared.lock().unwrap().daq_running {
+            let _ = s.tx.send(Command::Stop);
+            if s.selected.iter().any(|on| *on) {
+                start_selected(s);
+            }
+        }
+    }
     let mut lines: Vec<(String, Vec<[f64; 2]>)> = Vec::new();
     for (k, module) in &modules {
         let s = &app.sessions[*k];
@@ -1268,6 +1332,37 @@ fn load_module(app: &mut Session, path: &std::path::Path) {
 }
 
 /// The first `--<name>=<value>` or `--<name> <value>` on the command line.
+/// Command-line connection settings override the session file's.
+fn apply_cli(cfg: &mut config::Config) -> Result<(), String> {
+    let text = |name: &str| arg_value(name).map(|p| p.display().to_string());
+    let c = &mut cfg.connection;
+    if let Some(t) = text("--transport") {
+        config::transport_kind(&t)?;
+        c.transport = Some(t);
+    }
+    if let Some(t) = text("--target") {
+        c.target = Some(t);
+    }
+    for (flag, slot) in [
+        ("--cto-id", &mut c.cto_id),
+        ("--dto-id", &mut c.dto_id),
+        ("--mode", &mut c.mode),
+    ] {
+        if let Some(t) = text(flag) {
+            parse_int(&t).ok_or(format!("{flag} {t:?}: not a number"))?;
+            *slot = Some(config::IntOrText::Text(t));
+        }
+    }
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.iter().any(|a| a == "--extended") {
+        c.extended = Some(true);
+    }
+    if args.iter().any(|a| a == "--connect") {
+        c.connect = true;
+    }
+    Ok(())
+}
+
 fn arg_value(name: &str) -> Option<std::path::PathBuf> {
     arg_values(name).into_iter().next()
 }

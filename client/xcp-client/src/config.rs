@@ -7,7 +7,11 @@
 //!
 //! [connection]
 //! transport = "tcp"          # simulator | tcp | serial | socketcan
-//! target    = "127.0.0.1:5555"
+//! target    = "127.0.0.1:5555"   # host:port, serial port, or CAN interface (can0, vcan0)
+//! cto_id    = 0x7E0          # CAN only: master -> slave id (integer or "0x7E0")
+//! dto_id    = 0x7E1          # CAN only: slave -> master id
+//! extended  = false          # CAN only: 29-bit identifiers
+//! mode      = 0              # CONNECT mode byte
 //! a2l       = "demo.a2l"     # A2L, MAP or SYM; relative to this file
 //! connect   = true           # connect at startup
 //!
@@ -55,6 +59,28 @@ pub struct Connection {
     pub a2l: Option<PathBuf>,
     #[serde(default)]
     pub connect: bool,
+    pub cto_id: Option<IntOrText>,
+    pub dto_id: Option<IntOrText>,
+    pub extended: Option<bool>,
+    pub mode: Option<IntOrText>,
+}
+
+/// A number given as a TOML integer or as text such as "0x7E0".
+#[derive(Debug, Clone, Deserialize)]
+#[serde(untagged)]
+pub enum IntOrText {
+    Int(i64),
+    Text(String),
+}
+
+impl IntOrText {
+    /// The value as GUI text: integers become 0x-prefixed hex.
+    pub fn text(&self) -> String {
+        match self {
+            IntOrText::Int(v) => format!("0x{v:X}"),
+            IntOrText::Text(t) => t.clone(),
+        }
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -129,7 +155,7 @@ impl Config {
     }
 }
 
-fn transport_kind(name: &str) -> Result<&'static str, String> {
+pub fn transport_kind(name: &str) -> Result<&'static str, String> {
     match name.to_ascii_lowercase().as_str() {
         "simulator" | "sim" => Ok("Simulator"),
         "tcp" => Ok("TCP"),
@@ -185,6 +211,18 @@ pub fn select(module: &Module, names: &[String]) -> Result<Vec<usize>, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn can_ids_take_integers_or_text() {
+        let cfg: Config = toml::from_str(
+            "[connection]\ntransport = \"socketcan\"\ntarget = \"can1\"\ncto_id = 0x600\ndto_id = \"0x601\"\nextended = true\n",
+        )
+        .unwrap();
+        assert_eq!(cfg.kind(), Some("SocketCAN"));
+        assert_eq!(cfg.connection.cto_id.unwrap().text(), "0x600");
+        assert_eq!(cfg.connection.dto_id.unwrap().text(), "0x601");
+        assert_eq!(cfg.connection.extended, Some(true));
+    }
 
     #[test]
     fn empty_file_is_gui_defaults() {
