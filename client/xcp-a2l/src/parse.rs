@@ -141,6 +141,7 @@ pub fn parse_a2l(text: &str) -> Result<Module, String> {
         measurements: Vec::new(),
         characteristics: Vec::new(),
         events: Vec::new(),
+        transports: Vec::new(),
     };
     let mut layouts = Vec::new();
     walk(&tokens, &mut module, &mut layouts);

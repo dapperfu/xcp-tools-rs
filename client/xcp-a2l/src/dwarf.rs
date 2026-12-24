@@ -70,7 +70,7 @@ pub fn read_elf(path: &Path, all: bool) -> Result<ElfInfo, String> {
             continue;
         }
         let Ok(name) = sym.name() else { continue };
-        if name.is_empty() || name.starts_with("xcp_sym_") {
+        if name.is_empty() || name.starts_with("xcp_sym_") || name == crate::transport::SYMBOL {
             continue;
         }
         if in_data(sym.address(), sym.size()).is_none() {

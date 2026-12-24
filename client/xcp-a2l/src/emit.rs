@@ -1,4 +1,4 @@
-use crate::{Module, datatype_size};
+use crate::{Module, datatype_size, transport};
 
 /// A2L number: integers in full, everything else in exponent form.
 fn num(v: f64) -> String {
@@ -56,6 +56,8 @@ pub fn write_a2l(module: &Module) -> String {
         out.push_str("    /end MOD_PAR\n");
     }
     out.push_str("    /begin IF_DATA XCP\n");
+    let (protocol, links) = transport::if_data(&module.transports, module.little_endian);
+    out.push_str(&protocol);
     out.push_str("      /begin DAQ DYNAMIC 0 2 0 OPTIMISATION_TYPE_DEFAULT ADDRESS_EXTENSION_FREE IDENTIFICATION_FIELD_TYPE_ABSOLUTE GRANULARITY_ODT_ENTRY_SIZE_DAQ_BYTE 0xF8 NO_OVERLOAD_INDICATION\n");
     for ev in &module.events {
         out.push_str(&format!(
@@ -67,6 +69,7 @@ pub fn write_a2l(module: &Module) -> String {
         ));
     }
     out.push_str("      /end DAQ\n");
+    out.push_str(&links);
     out.push_str("    /end IF_DATA\n");
     for c in &module.compu {
         if c.vtab.is_empty() {

@@ -16,6 +16,7 @@ mod dwarf;
 mod emit;
 mod mapfile;
 mod parse;
+pub mod transport;
 
 pub use dwarf::{ElfInfo, Variable, read_elf, symbols_from_elf};
 pub use mapfile::{MapInfo, parse_map, symbols_from_map, symbols_from_nm};
@@ -103,6 +104,8 @@ pub struct Module {
     pub measurements: Vec<Measurement>,
     pub characteristics: Vec<Characteristic>,
     pub events: Vec<Event>,
+    /// XCP transports read from the image's `dk_xcp_transport_cfg` record.
+    pub transports: Vec<transport::Transport>,
 }
 
 impl Module {
@@ -340,6 +343,7 @@ pub fn module_with_events(name: &str, symbols: &[RawSymbol], event_order: &[Stri
         measurements,
         characteristics,
         events,
+        transports: Vec::new(),
     }
 }
 
@@ -385,6 +389,14 @@ pub fn load_paths(
         all: false,
     })
     .map(|g| g.module)
+}
+
+/// Purpose: The image's XCP transports, for XCP_ON_CAN / XCP_ON_SCI / PROTOCOL_LAYER.
+/// Reference: Req: XCP-014-1 (simulink_DEVKIT-MPC5744P reqs/sss/SSS-003)
+fn read_transports(path: &Path) -> Result<Vec<transport::Transport>, String> {
+    let data = fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let file = object::File::parse(&*data).map_err(|e| format!("{}: {e}", path.display()))?;
+    transport::read_transports(&file).map_err(|e| format!("{}: {e}", path.display()))
 }
 
 fn read(path: &Path) -> Result<String, String> {
@@ -543,6 +555,7 @@ pub fn generate(opts: &Options) -> Result<Generated, String> {
         make_unique(&mut symbols, &mut warnings);
         let mut module = module_with_events(&name, &symbols, &info.events);
         module.little_endian = info.little_endian;
+        module.transports = read_transports(path)?;
         module
     } else {
         let mut parts = Vec::new();
@@ -834,8 +847,8 @@ OUTPUT(app.elf elf32-littlearm)
 
     #[test]
     fn elf_demo_types() {
-        let path =
-            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../server-reference/c/build/xcp_demo");
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../server-reference/c/build/xcp_demo");
         if !path.exists() {
             return;
         }
