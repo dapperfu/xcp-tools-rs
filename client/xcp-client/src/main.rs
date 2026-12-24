@@ -83,6 +83,8 @@ struct Session {
     extended: bool,
     connect_mode: String,
     selected: Vec<bool>,
+    /// Per measurement: plotted on Left 1, Left 2, Right 1, Right 2.
+    axes: Vec<[bool; 4]>,
     cal_text: HashMap<usize, String>,
     /// `Shared::cal_gen` last copied into `cal_text`.
     cal_gen: u64,
@@ -119,6 +121,7 @@ impl Session {
             extended: false,
             connect_mode: "0x00".into(),
             selected: Vec::new(),
+            axes: Vec::new(),
             cal_text: HashMap::new(),
             cal_gen: 0,
         }
@@ -218,6 +221,8 @@ struct XcpApp {
     zoom_from: Option<PlotPoint>,
     /// Fit the plot to the data on the next frame.
     reset_plot: bool,
+    /// Time span the plot showed last frame; the axes autoscale over it.
+    view_x: Option<(f64, f64)>,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -349,6 +354,7 @@ These override the session file's [connection] keys.
         zoom: ZoomMode::Box,
         zoom_from: None,
         reset_plot: false,
+        view_x: None,
     };
     // Every --a2l is its own session; the session file's a2l comes first.
     let mut paths: Vec<std::path::PathBuf> = cfg.connection.a2l.iter().cloned().collect();
@@ -685,13 +691,13 @@ fn start_selected(s: &Session) {
     let _ = s.tx.send(Command::Start { selected });
 }
 
-/// Top bar: the active session's connection and DAQ controls, then the
-/// Measure plot's zoom mode.
+/// Top bar: windows, the active session's connection, and DAQ for every
+/// session. Wraps onto more rows when the window is narrow.
 fn toolbar(ui: &mut egui::Ui, app: &mut XcpApp) {
     egui::Panel::top("toolbar")
         .frame(egui::Frame::new().inner_margin(egui::Margin::symmetric(8, 4)))
         .show(ui, |ui| {
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 ui.menu_button("Windows", |ui| {
                     // Each entry shows or hides its window; a closed one comes back here.
                     for tab in Tab::ALL {
@@ -708,69 +714,55 @@ fn toolbar(ui: &mut egui::Ui, app: &mut XcpApp) {
                     }
                 });
                 ui.separator();
-                if app.sessions.len() > 1 {
-                    let names: Vec<String> = app.sessions.iter().map(Session::name).collect();
-                    egui::ComboBox::from_id_salt("active_session")
-                        .selected_text(&names[app.active])
-                        .show_ui(ui, |ui| {
-                            for (k, n) in names.iter().enumerate() {
-                                ui.selectable_value(&mut app.active, k, n);
-                            }
-                        });
-                }
-                let active = app.active;
-                let s = &mut app.sessions[active];
-                let (connected, running) = {
-                    let g = s.shared.lock().unwrap();
-                    (g.status.starts_with("connected"), g.daq_running)
-                };
-                if connected {
-                    if ui.button("⏏ Disconnect").clicked() {
-                        let _ = s.tx.send(Command::Disconnect);
+                // Connection group: which server, and connect or disconnect it.
+                ui.horizontal(|ui| {
+                    if app.sessions.len() > 1 {
+                        let names: Vec<String> = app.sessions.iter().map(Session::name).collect();
+                        egui::ComboBox::from_id_salt("active_session")
+                            .selected_text(&names[app.active])
+                            .show_ui(ui, |ui| {
+                                for (k, n) in names.iter().enumerate() {
+                                    ui.selectable_value(&mut app.active, k, n);
+                                }
+                            });
                     }
-                } else if ui.button("🔗 Connect").clicked() {
-                    connect(s);
-                }
-                ui.add_enabled_ui(connected, |ui| {
-                    if running {
-                        if ui.button("⏹ Stop DAQ").clicked() {
-                            let _ = s.tx.send(Command::Stop);
+                    let s = &mut app.sessions[app.active];
+                    if s.connected() {
+                        if ui.button("⏏ Disconnect").clicked() {
+                            let _ = s.tx.send(Command::Disconnect);
                         }
-                    } else if ui.button("▶ Start DAQ").clicked() {
-                        start_selected(s);
+                    } else if ui.button("🔗 Connect").clicked() {
+                        connect(s);
                     }
                 });
                 ui.separator();
-                ui.label("Zoom:");
-                for (mode, text, tip) in [
-                    (
-                        ZoomMode::Box,
-                        "⬚ Box",
-                        "Drag a rectangle to zoom time and value",
-                    ),
-                    (
-                        ZoomMode::Horizontal,
-                        "↔ Time",
-                        "Drag to zoom the time axis only",
-                    ),
-                    (
-                        ZoomMode::Vertical,
-                        "↕ Value",
-                        "Drag to zoom the value axis only",
-                    ),
-                    (ZoomMode::Pan, "✋ Pan", "Drag to pan"),
-                ] {
-                    ui.selectable_value(&mut app.zoom, mode, text)
-                        .on_hover_text(tip);
-                }
-                if ui
-                    .button("⟲ Fit")
-                    .on_hover_text("Fit to the data and follow new samples")
-                    .clicked()
-                {
-                    app.reset_plot = true;
-                    app.auto_scroll = true;
-                }
+                // DAQ group: starts every connected server that has signals selected.
+                ui.horizontal(|ui| {
+                    let any_connected = app.sessions.iter().any(Session::connected);
+                    let running = app
+                        .sessions
+                        .iter()
+                        .any(|s| s.shared.lock().unwrap().daq_running);
+                    ui.add_enabled_ui(any_connected, |ui| {
+                        if running {
+                            if ui.button("⏹ Stop DAQ").clicked() {
+                                for s in &app.sessions {
+                                    let _ = s.tx.send(Command::Stop);
+                                }
+                            }
+                        } else if ui
+                            .button("▶ Start DAQ")
+                            .on_hover_text("Start DAQ on every connected server with signals selected")
+                            .clicked()
+                        {
+                            for s in &app.sessions {
+                                if s.connected() && s.selected.iter().any(|on| *on) {
+                                    start_selected(s);
+                                }
+                            }
+                        }
+                    });
+                });
             });
         });
 }
@@ -839,6 +831,14 @@ fn record_path_for(app: &XcpApp, k: usize) -> String {
         .to_string()
 }
 
+/// Y axes a signal can be plotted on; each autoscales on its own.
+const AXES: [(&str, egui_plot::HPlacement); 4] = [
+    ("L1", egui_plot::HPlacement::Left),
+    ("L2", egui_plot::HPlacement::Left),
+    ("R1", egui_plot::HPlacement::Right),
+    ("R2", egui_plot::HPlacement::Right),
+];
+
 fn measure_ui(ui: &mut egui::Ui, app: &mut XcpApp) {
     let modules = loaded(app);
     if modules.is_empty() {
@@ -846,127 +846,20 @@ fn measure_ui(ui: &mut egui::Ui, app: &mut XcpApp) {
         return;
     }
     for (k, module) in &modules {
-        let sel = &mut app.sessions[*k].selected;
-        if sel.len() != module.measurements.len() {
-            sel.resize(module.measurements.len(), false);
+        let s = &mut app.sessions[*k];
+        let n = module.measurements.len();
+        if s.selected.len() != n {
+            s.selected.resize(n, false);
+        }
+        if s.axes.len() != n {
+            // Signals preselected from the command line start on Left 1.
+            s.axes = s.selected.iter().map(|on| [*on, false, false, false]).collect();
         }
     }
     let before: Vec<Vec<bool>> = app.sessions.iter().map(|s| s.selected.clone()).collect();
-    ui.horizontal(|ui| {
-        let running = app
-            .sessions
-            .iter()
-            .any(|s| s.shared.lock().unwrap().daq_running);
-        if running {
-            if ui.button("Stop DAQ").clicked() {
-                for s in &app.sessions {
-                    let _ = s.tx.send(Command::Stop);
-                }
-            }
-        } else if ui.button("Start DAQ").clicked() {
-            for (k, _) in &modules {
-                let s = &app.sessions[*k];
-                if s.selected.iter().any(|on| *on) {
-                    start_selected(s);
-                }
-            }
-        }
-        ui.separator();
-        ui.checkbox(&mut app.auto_scroll, "Auto scroll");
-        ui.add_enabled(
-            app.auto_scroll,
-            egui::DragValue::new(&mut app.window_s)
-                .range(0.5..=600.0)
-                .speed(0.5)
-                .suffix(" s"),
-        );
-        ui.separator();
-        ui.label("Samples");
-        let mut max = app.sessions[app.active].shared.lock().unwrap().max_samples;
-        if ui
-            .add(
-                egui::DragValue::new(&mut max)
-                    .range(10..=1_000_000)
-                    .speed(10),
-            )
-            .on_hover_text("Samples kept per measurement")
-            .changed()
-        {
-            for s in &app.sessions {
-                s.shared.lock().unwrap().max_samples = max;
-            }
-        }
-        ui.separator();
-        let recording: Vec<String> = app
-            .sessions
-            .iter()
-            .filter_map(|s| s.shared.lock().unwrap().recording.clone())
-            .collect();
-        if ui
-            .checkbox(&mut app.record, "Record")
-            .on_hover_text("Log DAQ samples to an MDF 4 file per server")
-            .changed()
-        {
-            for k in 0..app.sessions.len() {
-                let file = app.record.then(|| record_path_for(app, k));
-                let _ = app.sessions[k].tx.send(Command::Record(file));
-            }
-        }
-        ui.label("Folder");
-        ui.add_enabled(
-            !app.record,
-            egui::TextEdit::singleline(&mut app.record_dir).desired_width(220.0),
-        )
-        .on_hover_text("Save folder; defaults to where xcp-client was started");
-        ui.add_enabled(
-            !app.record,
-            egui::TextEdit::singleline(&mut app.record_file).desired_width(220.0),
-        )
-        .on_hover_text("{date} {time} {datetime} are substituted when recording starts");
-        for f in recording {
-            ui.colored_label(egui::Color32::RED, format!("● {f}"));
-        }
-    });
-    let total: usize = modules.iter().map(|(_, m)| m.measurements.len()).sum();
-    ui.horizontal(|ui| {
-        ui.label("Signals:");
-        if ui.button("All").on_hover_text("Select every signal").clicked() {
-            for s in &mut app.sessions {
-                s.selected.fill(true);
-            }
-        }
-        if ui.button("None").on_hover_text("Clear every signal").clicked() {
-            for s in &mut app.sessions {
-                s.selected.fill(false);
-            }
-        }
-        let n: usize = app
-            .sessions
-            .iter()
-            .map(|s| s.selected.iter().filter(|on| **on).count())
-            .sum();
-        ui.weak(format!("{n} of {total} selected"));
-    });
-    egui::ScrollArea::vertical()
-        .max_height(160.0)
-        .show(ui, |ui| {
-            for (k, module) in &modules {
-                let stem = app.sessions[*k].stem();
-                let values = app.sessions[*k].shared.lock().unwrap().values.clone();
-                for (i, m) in module.measurements.iter().enumerate() {
-                    ui.horizontal(|ui| {
-                        ui.checkbox(
-                            &mut app.sessions[*k].selected[i],
-                            format!("{stem}:{}", m.name),
-                        );
-                        ui.label(format!("0x{:08X} {}", m.address, m.datatype));
-                        if let Some(v) = values.get(&i) {
-                            ui.label(format!("{v:.4} {}", m.unit));
-                        }
-                    });
-                }
-            }
-        });
+    measure_controls(ui, app);
+    ui.separator();
+    channel_table(ui, app, &modules);
     // A signal added or removed while DAQ runs: stop and start again with the new list.
     for (s, was) in app.sessions.iter().zip(&before) {
         if s.selected != *was && s.shared.lock().unwrap().daq_running {
@@ -976,30 +869,261 @@ fn measure_ui(ui: &mut egui::Ui, app: &mut XcpApp) {
             }
         }
     }
-    let mut lines: Vec<(String, Vec<[f64; 2]>)> = Vec::new();
-    for (k, module) in &modules {
+    measure_plot(ui, app, &modules);
+}
+
+/// The Measure tab's control strip: view, zoom and recording groups. Each
+/// group stays together and the strip wraps onto more rows when narrow.
+fn measure_controls(ui: &mut egui::Ui, app: &mut XcpApp) {
+    ui.horizontal_wrapped(|ui| {
+        // View: time window and history depth.
+        ui.horizontal(|ui| {
+            ui.checkbox(&mut app.auto_scroll, "Auto scroll");
+            ui.add_enabled(
+                app.auto_scroll,
+                egui::DragValue::new(&mut app.window_s)
+                    .range(0.5..=600.0)
+                    .speed(0.5)
+                    .suffix(" s"),
+            );
+            ui.label("Samples");
+            let mut max = app.sessions[app.active].shared.lock().unwrap().max_samples;
+            if ui
+                .add(
+                    egui::DragValue::new(&mut max)
+                        .range(10..=1_000_000)
+                        .speed(10),
+                )
+                .on_hover_text("Samples kept per measurement")
+                .changed()
+            {
+                for s in &app.sessions {
+                    s.shared.lock().unwrap().max_samples = max;
+                }
+            }
+        });
+        ui.separator();
+        // Zoom: what a drag on the plot does.
+        ui.horizontal(|ui| {
+            ui.label("Zoom:");
+            for (mode, text, tip) in [
+                (ZoomMode::Box, "⬚ Box", "Drag a rectangle to zoom time and value"),
+                (ZoomMode::Horizontal, "↔ Time", "Drag to zoom the time axis only"),
+                (ZoomMode::Vertical, "↕ Value", "Drag to zoom the value axis only"),
+                (ZoomMode::Pan, "✋ Pan", "Drag to pan"),
+            ] {
+                ui.selectable_value(&mut app.zoom, mode, text)
+                    .on_hover_text(tip);
+            }
+            if ui
+                .button("⟲ Fit")
+                .on_hover_text("Fit to the data and follow new samples")
+                .clicked()
+            {
+                app.reset_plot = true;
+                app.auto_scroll = true;
+            }
+        });
+        ui.separator();
+        // Recording: MDF 4 file per server.
+        ui.horizontal(|ui| {
+            if ui
+                .checkbox(&mut app.record, "Record")
+                .on_hover_text("Log DAQ samples to an MDF 4 file per server")
+                .changed()
+            {
+                for k in 0..app.sessions.len() {
+                    let file = app.record.then(|| record_path_for(app, k));
+                    let _ = app.sessions[k].tx.send(Command::Record(file));
+                }
+            }
+            ui.label("Folder");
+            ui.add_enabled(
+                !app.record,
+                egui::TextEdit::singleline(&mut app.record_dir).desired_width(180.0),
+            )
+            .on_hover_text("Save folder; defaults to where xcp-client was started");
+            ui.label("File");
+            ui.add_enabled(
+                !app.record,
+                egui::TextEdit::singleline(&mut app.record_file).desired_width(180.0),
+            )
+            .on_hover_text("{date} {time} {datetime} are substituted when recording starts");
+        });
+        let recording: Vec<String> = app
+            .sessions
+            .iter()
+            .filter_map(|s| s.shared.lock().unwrap().recording.clone())
+            .collect();
+        for f in recording {
+            ui.colored_label(egui::Color32::RED, format!("● {f}"));
+        }
+    });
+}
+
+/// Channel list: one row per measurement with Left 1, Left 2, Right 1 and
+/// Right 2 axis checkboxes, the DAQ checkbox, then name, address and value.
+fn channel_table(ui: &mut egui::Ui, app: &mut XcpApp, modules: &[(usize, Module)]) {
+    let total: usize = modules.iter().map(|(_, m)| m.measurements.len()).sum();
+    ui.horizontal_wrapped(|ui| {
+        ui.label("Signals:");
+        if ui.button("All").on_hover_text("Acquire every signal").clicked() {
+            for s in &mut app.sessions {
+                s.selected.fill(true);
+            }
+        }
+        if ui.button("None").on_hover_text("Clear every signal and axis").clicked() {
+            for s in &mut app.sessions {
+                s.selected.fill(false);
+                s.axes.fill([false; 4]);
+            }
+        }
+        let n: usize = app
+            .sessions
+            .iter()
+            .map(|s| s.selected.iter().filter(|on| **on).count())
+            .sum();
+        ui.weak(format!("{n} of {total} acquired"));
+    });
+    egui::ScrollArea::both()
+        .id_salt("channels")
+        .max_height(180.0)
+        .auto_shrink([false, true])
+        .show(ui, |ui| {
+            egui::Grid::new("channel_table")
+                .num_columns(9)
+                .striped(true)
+                .spacing([12.0, 2.0])
+                .show(ui, |ui| {
+                    for (name, _) in AXES {
+                        ui.strong(name)
+                            .on_hover_text(format!("Plot on the {} Y axis", axis_title(name)));
+                    }
+                    ui.strong("DAQ")
+                        .on_hover_text("Acquire this signal (for the table and recording)");
+                    for h in ["Signal", "Address", "Type", "Value"] {
+                        ui.strong(h);
+                    }
+                    ui.end_row();
+                    for (k, module) in modules {
+                        let stem = app.sessions[*k].stem();
+                        let values = app.sessions[*k].shared.lock().unwrap().values.clone();
+                        let s = &mut app.sessions[*k];
+                        for (i, m) in module.measurements.iter().enumerate() {
+                            for a in 0..AXES.len() {
+                                if ui.checkbox(&mut s.axes[i][a], "").changed() && s.axes[i][a] {
+                                    // Plotting needs samples: acquire it too.
+                                    s.selected[i] = true;
+                                }
+                            }
+                            if ui.checkbox(&mut s.selected[i], "").changed() && !s.selected[i] {
+                                s.axes[i] = [false; 4];
+                            }
+                            ui.label(format!("{stem}:{}", m.name));
+                            ui.monospace(format!("0x{:08X}", m.address));
+                            ui.label(&m.datatype);
+                            match values.get(&i) {
+                                Some(v) => ui.monospace(format!("{v:.4} {}", m.unit)),
+                                None => ui.weak("—"),
+                            };
+                            ui.end_row();
+                        }
+                    }
+                });
+        });
+}
+
+fn axis_title(short: &str) -> &'static str {
+    match short {
+        "L1" => "Left 1",
+        "L2" => "Left 2",
+        "R1" => "Right 1",
+        _ => "Right 2",
+    }
+}
+
+/// Plot every signal on the axes ticked for it. Each axis maps its own
+/// autoscaled value range onto the plot's 0..1 height, so signals with
+/// different scales share one time axis; an axis with no signal is hidden.
+fn measure_plot(ui: &mut egui::Ui, app: &mut XcpApp, modules: &[(usize, Module)]) {
+    // (axis, line name, points) for every ticked signal with samples.
+    let mut lines: Vec<(usize, String, Vec<[f64; 2]>)> = Vec::new();
+    for (k, module) in modules {
         let s = &app.sessions[*k];
         let stem = s.stem();
         let g = s.shared.lock().unwrap();
         for (i, m) in module.measurements.iter().enumerate() {
-            if s.selected[i]
-                && let Some(pts) = g.samples.get(&i)
-            {
-                lines.push((format!("{stem}:{}", m.name), pts.clone()));
+            let Some(pts) = g.samples.get(&i) else { continue };
+            for (a, (short, _)) in AXES.iter().enumerate() {
+                if s.axes[i][a] {
+                    lines.push((a, format!("{stem}:{} [{short}]", m.name), pts.clone()));
+                }
             }
         }
     }
     let latest = lines
         .iter()
-        .filter_map(|(_, pts)| pts.last().map(|p| p[0]))
-        .fold(None, |acc: Option<f64>, t| {
-            Some(acc.map_or(t, |a| a.max(t)))
-        });
+        .filter_map(|(_, _, pts)| pts.last().map(|p| p[0]))
+        .reduce(f64::max);
     let auto_scroll = app.auto_scroll;
     let window_s = app.window_s;
+    // Time span the axes autoscale over: the followed window, else last frame's view.
+    let span = match (auto_scroll, latest) {
+        (true, Some(t)) => Some(((t - window_s).max(0.0), t.max(window_s))),
+        _ => app.view_x,
+    };
+    let mut ranges: [Option<(f64, f64)>; 4] = [None; 4];
+    for (a, _, pts) in &lines {
+        for p in pts {
+            if span.is_some_and(|(x0, x1)| p[0] < x0 || p[0] > x1) {
+                continue;
+            }
+            let r = ranges[*a].get_or_insert((p[1], p[1]));
+            r.0 = r.0.min(p[1]);
+            r.1 = r.1.max(p[1]);
+        }
+    }
+    let ranges: [(f64, f64); 4] = ranges.map(|r| match r {
+        Some((lo, hi)) if hi - lo > 1e-12 => (lo, hi),
+        Some((lo, _)) => (lo - 0.5, lo + 0.5),
+        None => (0.0, 1.0),
+    });
+    let used: Vec<usize> = (0..AXES.len())
+        .filter(|a| lines.iter().any(|(b, _, _)| b == a))
+        .collect();
+    let mut hints: Vec<egui_plot::AxisHints> = used
+        .iter()
+        .map(|&a| {
+            let (lo, hi) = ranges[a];
+            egui_plot::AxisHints::new_y()
+                .label(axis_title(AXES[a].0))
+                .placement(AXES[a].1)
+                .formatter(move |mark, _| {
+                    let step = mark.step_size * (hi - lo);
+                    let dec = (-step.log10().floor()).clamp(0.0, 9.0) as usize;
+                    format!("{:.dec$}", lo + mark.value * (hi - lo))
+                })
+        })
+        .collect();
+    if hints.is_empty() {
+        hints.push(egui_plot::AxisHints::new_y());
+    }
     let zoom = app.zoom;
+    let hover_ranges = ranges;
     let mut plot_cfg = Plot::new("meas")
-        .height(280.0)
+        .height(ui.available_height().max(160.0))
+        .custom_y_axes(hints)
+        .label_formatter(move |pos| {
+            let (name, p) = match pos {
+                egui_plot::HoverPosition::NearDataPoint { plot_name, position, .. } => {
+                    (*plot_name, *position)
+                }
+                egui_plot::HoverPosition::Elsewhere { position } => ("", *position),
+            };
+            let a = AXES.iter().position(|(s, _)| name.ends_with(&format!("[{s}]")))?;
+            let (lo, hi) = hover_ranges[a];
+            Some(format!("{name}\nt = {:.3} s\n{:.4}", p.x, lo + p.y * (hi - lo)))
+        })
         .allow_boxed_zoom(false)
         .allow_drag(zoom == ZoomMode::Pan)
         .allow_zoom(match zoom {
@@ -1013,18 +1137,25 @@ fn measure_ui(ui: &mut egui::Ui, app: &mut XcpApp) {
     let mut zoom_from = app.zoom_from;
     let mut zoomed = false;
     let shown = plot_cfg.show(ui, |plot| {
-        for (name, pts) in lines {
-            plot.line(Line::new(name, PlotPoints::from(pts)));
+        for (a, name, pts) in lines {
+            let (lo, hi) = ranges[a];
+            let norm: Vec<[f64; 2]> = pts.iter().map(|p| [p[0], (p[1] - lo) / (hi - lo)]).collect();
+            plot.line(Line::new(name, PlotPoints::from(norm)));
         }
-        if auto_scroll && let Some(t) = latest {
-            // Follow the newest sample; keep the y axis fitted to the data.
-            plot.set_plot_bounds_x((t - window_s).max(0.0)..=t.max(window_s));
-            plot.set_auto_bounds([false, true]);
+        if auto_scroll {
+            // Follow the newest sample; every axis fills the plot height.
+            if let Some((x0, x1)) = span {
+                plot.set_plot_bounds_x(x0..=x1);
+            }
+            plot.set_plot_bounds_y(-0.05..=1.05);
+            plot.set_auto_bounds([false, false]);
         }
         if zoom != ZoomMode::Pan {
             zoomed = drag_zoom(plot, zoom, &mut zoom_from);
         }
     });
+    let b = shown.transform.bounds();
+    app.view_x = Some((b.min()[0], b.max()[0]));
     app.zoom_from = zoom_from;
     if zoomed {
         app.auto_scroll = false;
@@ -1317,6 +1448,7 @@ fn load_module(app: &mut Session, path: &std::path::Path) {
     match loaded {
         Ok(module) => {
             app.selected = vec![false; module.measurements.len()];
+            app.axes.clear();
             app.cal_text.clear();
             let mut g = app.shared.lock().unwrap();
             g.log(format!(
