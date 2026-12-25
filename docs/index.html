@@ -93,6 +93,10 @@
   figure img { width: 100%; border-radius: 12px; border: 1px solid var(--line); box-shadow: 0 6px 24px rgba(31, 42, 55, 0.12); }
   figcaption { margin-top: 8px; color: var(--muted); font-size: 0.95rem; }
   footer { text-align: center; padding: 32px; color: var(--muted); font-size: 0.9rem; }
+  #logos h2::before { background: var(--coral); }
+  .logos { display: flex; flex-wrap: wrap; gap: 16px; justify-content: center; align-items: center; }
+  .logos a { display: block; }
+  .logos img { width: 180px; height: auto; border-radius: 12px; border: 1px solid var(--line); background: #000; }
 </style>
 </head>
 <body>
@@ -108,6 +112,7 @@
   <a href="#tools">The tools</a>
   <a href="#screens">Screenshots</a>
   <a href="#start">Try it</a>
+  <a href="#logos">Logos</a>
 </nav>
 
 <main>
@@ -250,6 +255,17 @@ make build          # both servers and the PC tools
 make run-demo-c     # bring up vcan0 and start the C demo server
 make run-client-c   # in a second terminal: connect and plot</code></pre>
   <p>No CAN? <code>make demo</code> serves the demo ECU over TCP and UDP port 5555, and <code>make run</code> opens the client. <code>make</code> alone lists every target.</p>
+</section>
+
+<section id="logos">
+  <h2>Logos</h2>
+  <div class="logos">
+    <a href="logos/XCP%20Client%20Automotive%20Diagnostics%20Logo-1.png"><img src="logos/XCP%20Client%20Automotive%20Diagnostics%20Logo-1.png" alt="XCP Client Automotive Diagnostics Logo"></a>
+    <a href="logos/CAN%20Bus%20XCP%20Client%20Logo-2.png"><img src="logos/CAN%20Bus%20XCP%20Client%20Logo-2.png" alt="CAN Bus XCP Client Logo"></a>
+    <a href="logos/XCP%20Client%20Waveform%20Connector%20Icon-3.png"><img src="logos/XCP%20Client%20Waveform%20Connector%20Icon-3.png" alt="XCP Client Waveform Connector Icon"></a>
+    <a href="logos/Open-Source%20Car%20Network%20Logo-5.png"><img src="logos/Open-Source%20Car%20Network%20Logo-5.png" alt="Open-Source Car Network Logo"></a>
+    <a href="logos/ECU%20Waveform%20Connector%20Badge-6.png"><img src="logos/ECU%20Waveform%20Connector%20Badge-6.png" alt="ECU Waveform Connector Badge"></a>
+  </div>
 </section>
 
 </main>
