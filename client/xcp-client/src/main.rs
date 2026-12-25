@@ -35,6 +35,14 @@ enum Command {
     Disconnect,
     /// Set (Some) or clear (None) the recording filename pattern.
     Record(Option<String>),
+    /// GET_STATUS after connect; the log line is what headless prints.
+    Status,
+    /// UPLOAD one measurement or address from `[[read]]`.
+    Read {
+        name: Option<String>,
+        address: Option<u32>,
+        size: Option<usize>,
+    },
 }
 
 struct Shared {
@@ -1556,6 +1564,20 @@ fn startup(app: &Session, cfg: &config::Config) -> Result<Vec<bool>, String> {
     for w in writes {
         let _ = app.tx.send(w);
     }
+    if cfg.headless {
+        let _ = app.tx.send(Command::Status);
+    }
+    for r in &cfg.read {
+        let address = match &r.address {
+            Some(a) => Some(a.addr()?),
+            None => None,
+        };
+        let _ = app.tx.send(Command::Read {
+            name: r.name.clone(),
+            address,
+            size: r.size,
+        });
+    }
     if let Some(r) = &cfg.record {
         let _ = app.tx.send(Command::Record(Some(r.file.clone())));
     }
@@ -1775,6 +1797,31 @@ fn worker(rx: std::sync::mpsc::Receiver<Command>, shared: Arc<Mutex<Shared>>) {
                         Err(e) => shared.lock().unwrap().log(format!("transport: {e}")),
                     }
                 }
+                Command::Status => {
+                    let Some(m) = master.as_mut() else { continue };
+                    match m.get_status() {
+                        Ok((session, protection, id)) => {
+                            shared.lock().unwrap().log(format!(
+                                "GET_STATUS session 0x{session:02X} protection 0x{protection:02X} id {id}"
+                            ));
+                        }
+                        Err(e) => shared.lock().unwrap().log(format!("GET_STATUS: {e}")),
+                    }
+                }
+                Command::Read {
+                    name,
+                    address,
+                    size,
+                } => {
+                    let Some(m) = master.as_mut() else { continue };
+                    let Some(module) = module.as_ref() else {
+                        continue;
+                    };
+                    match read_one(m, module, name.as_deref(), address, size) {
+                        Ok(line) => shared.lock().unwrap().log(line),
+                        Err(e) => shared.lock().unwrap().log(format!("read: {e}")),
+                    }
+                }
                 Command::Start { selected } => {
                     let Some(m) = master.as_mut() else { continue };
                     let Some(module) = module.as_ref() else {
@@ -1964,6 +2011,42 @@ fn read_characteristics(m: &mut XcpMaster, module: &Module) -> (Vec<Option<f64>>
         })
         .collect();
     (values, first_err)
+}
+
+/// Purpose: Headless sessions read named measurements or raw addresses after connect.
+/// Rationale: Pytest needs GET_STATUS and [[read]] values in the log without a window.
+/// Reference: Req: SRS108, plans/20261224_225301_sil-tools-pytest-suite-gaps.md
+fn read_one(
+    m: &mut XcpMaster,
+    module: &Module,
+    name: Option<&str>,
+    address: Option<u32>,
+    size: Option<usize>,
+) -> Result<String, String> {
+    if let Some(name) = name {
+        let meas = module
+            .measurements
+            .iter()
+            .find(|m| m.name == name)
+            .ok_or_else(|| format!("measurement {name:?} is not in the A2L"))?;
+        let n = size.unwrap_or_else(|| meas.length.max(datatype_size(&meas.datatype)));
+        let bytes = m
+            .read_memory(meas.address as u32, 0, n)
+            .map_err(|e| e.to_string())?;
+        let value = decode_value(&bytes, &meas.datatype, module.little_endian);
+        return Ok(format!("read {name} = {value}"));
+    }
+    let addr = address.ok_or("[[read]] needs name or address")?;
+    let n = size.unwrap_or(1);
+    let bytes = m.read_memory(addr, 0, n).map_err(|e| e.to_string())?;
+    Ok(format!(
+        "read 0x{addr:X} = {}",
+        bytes
+            .iter()
+            .map(|b| format!("{b:02X}"))
+            .collect::<Vec<_>>()
+            .join("")
+    ))
 }
 
 fn start_daq(
