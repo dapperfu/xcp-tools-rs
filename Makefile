@@ -11,7 +11,7 @@
 # Variables:
 #   BUILD_TYPE  CMake build type of the server (default: RelWithDebInfo)
 #   PORT        TCP and UDP port of the demo ECU (default: 5555)
-#   PREFIX      where `make install` puts the tools (default: ~/.cargo)
+#   PREFIX      where `make install` puts the tools (default: ~/.local)
 #   DEB_PREFIX  prefix of the host tools inside the .deb (default: /opt/xcp-tools)
 #   RPI_ARCH    architecture of `make deb-rpi`: arm64 (default) or armhf
 #   DOCKER      the container command for `make deb-rpi` (default: docker)
@@ -22,7 +22,8 @@ CMAKE      ?= cmake
 CARGO      ?= cargo
 BUILD_TYPE ?= RelWithDebInfo
 PORT       ?= 5555
-PREFIX     ?= $(HOME)/.cargo
+PREFIX     ?= $(HOME)/.local
+DEB_PROJ   ?= xcp-tools
 DEB_PREFIX ?= /opt/xcp-tools
 DEB_DEST   ?= build/deb
 RPI_ARCH   ?= arm64
@@ -48,7 +49,7 @@ CLIENT_DIR   := client
 .DEFAULT_GOAL := help
 
 .PHONY: a2l-tool help all build server server-rust client test test-server \
-        test-server-rust test-client test-demo demo demo-rust signals demo-signals vcan run run-demo-c run-demo-rust run-client-c run-client-rust demo-c demo-rust-server test-demo install deb deb-rpi setup \
+        test-server-rust test-client test-demo demo demo-rust signals demo-signals vcan run run-demo-c run-demo-rust run-client-c run-client-rust demo-c demo-rust-server test-demo install uninstall deb deb-install deb-rpi setup \
         fmt fmt-check lint check submodules clean
 
 help: ## List the targets
@@ -147,12 +148,21 @@ run-client-rust: ## Run xcp-client on CAN_IF against the Rust demo server (serve
 run: ## Run the desktop client (xcp-client); A2L=<file> loads it at startup
 	$(CARGO) run --release --manifest-path $(CLIENT_DIR)/Cargo.toml -p xcp-client -- $(if $(A2L),--a2l '$(abspath $(A2L))')
 
-install: ## Install xcp-a2l and xcp-client into PREFIX/bin
-	$(CARGO) install --locked --root $(PREFIX) --path $(CLIENT_DIR)/xcp-a2l
-	$(CARGO) install --locked --root $(PREFIX) --path $(CLIENT_DIR)/xcp-client
+install: client ## Install xcp-a2l and xcp-client into PREFIX/bin (default ~/.local/bin)
+	install -d "$(PREFIX)/bin"
+	install -m 0755 $(CLIENT_DIR)/target/release/xcp-a2l "$(PREFIX)/bin/xcp-a2l"
+	install -m 0755 $(CLIENT_DIR)/target/release/xcp-client "$(PREFIX)/bin/xcp-client"
 
-deb: client demo-c demo-rust-server ## Build a .deb of xcp-a2l, xcp-client and the demo servers
+uninstall: ## Remove xcp-a2l and xcp-client from PREFIX/bin (default ~/.local/bin)
+	rm -f "$(PREFIX)/bin/xcp-a2l" "$(PREFIX)/bin/xcp-client"
+
+deb: client demo-c demo-rust-server ## Build a .deb named {proj}-{tag}_{date}{time}[+dirty].deb
 	DEMO_C_DIR='$(abspath $(DEMO_C_DIR))' DEMO_RUST_DIR='$(abspath $(DEMO_R_DIR))' DEB_PREFIX='$(DEB_PREFIX)' DEB_DEST='$(abspath $(DEB_DEST))' CLIENT_DIR='$(abspath $(CLIENT_DIR))' packaging/deb.sh
+
+deb-install: deb ## Install the .deb from make deb with sudo apt install
+	deb=$$(ls -1t "$(abspath $(DEB_DEST))/$(DEB_PROJ)"-*.deb | head -n 1); \
+	test -n "$$deb" || { echo "no .deb in $(DEB_DEST)" >&2; exit 1; }; \
+	sudo apt install "$$deb"
 
 deb-rpi: ## Cross-build the .deb for a Raspberry Pi in Docker (RPI_ARCH=arm64|armhf, build/deb-rpi)
 	$(DOCKER) build -t $(RPI_IMAGE) -f packaging/rpi.Dockerfile packaging

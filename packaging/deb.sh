@@ -73,17 +73,17 @@ demo_c_a2l=${DEMO_C_A2L:-$demo_c/demo.a2l}
 demo_rust_a2l=${DEMO_RUST_A2L:-$demo_rust/demo.a2l}
 stage=$dest/stage
 extract=$dest/extract
-# xcp-tools-<tag>-<date><time>.<commit>[+dirty].deb: the nearest tag (or
-# v<version> when there is none or git is unavailable), the build time and the
-# short commit, with +dirty when the work tree has uncommitted changes.
+# xcp-tools-<tag>_<date><time>[+dirty].deb: the nearest tag (or v<version>
+# when there is none or git is unavailable) and the build time, with +dirty
+# when the work tree has uncommitted changes.
 tag=$(git -C "$root" describe --tags --abbrev=0 2>/dev/null || echo "v$version")
 stamp=$(date +%Y%m%d%H%M%S)
-commit=$(git -C "$root" rev-parse --short HEAD 2>/dev/null || echo unknown)
 dirty=
-if [ "$commit" != unknown ] && [ -n "$(git -C "$root" status --porcelain 2>/dev/null)" ]; then
+if git -C "$root" rev-parse --is-inside-work-tree >/dev/null 2>&1 &&
+    [ -n "$(git -C "$root" status --porcelain 2>/dev/null)" ]; then
     dirty=+dirty
 fi
-out=$dest/${pkg}-${tag}-${stamp}.${commit}${dirty}.deb
+out=$dest/${pkg}-${tag}_${stamp}${dirty}.deb
 
 rm -rf "$stage" "$extract"
 mkdir -p "$stage/DEBIAN" \
