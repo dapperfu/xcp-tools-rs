@@ -27,6 +27,11 @@
 //! name  = "demo_gain"
 //! value = 2.5
 //!
+//! [[read]]                   # headless reads after connecting
+//! name  = "demo_counter"     # A2L measurement name, or:
+//! # address = "0x1000"
+//! # size    = 4
+//!
 //! [stop]
 //! after_s = 60               # stop DAQ, close the file, then exit (headless)
 //! ```
@@ -47,6 +52,8 @@ pub struct Config {
     pub record: Option<Record>,
     #[serde(default)]
     pub write: Vec<Write>,
+    #[serde(default)]
+    pub read: Vec<Read>,
     #[serde(default)]
     pub stop: Stop,
 }
@@ -79,6 +86,22 @@ impl IntOrText {
         match self {
             IntOrText::Int(v) => format!("0x{v:X}"),
             IntOrText::Text(t) => t.clone(),
+        }
+    }
+
+    /// Parse an integer or `0x` hex text as a 32-bit address.
+    pub fn addr(&self) -> Result<u32, String> {
+        match self {
+            IntOrText::Int(v) if *v >= 0 && *v <= u32::MAX as i64 => Ok(*v as u32),
+            IntOrText::Int(v) => Err(format!("address {v} is out of range")),
+            IntOrText::Text(t) => {
+                let s = t.trim();
+                if let Some(hex) = s.strip_prefix("0x").or_else(|| s.strip_prefix("0X")) {
+                    u32::from_str_radix(hex, 16).map_err(|e| format!("address {t}: {e}"))
+                } else {
+                    s.parse::<u32>().map_err(|e| format!("address {t}: {e}"))
+                }
+            }
         }
     }
 }
@@ -114,6 +137,15 @@ pub struct Write {
     pub value: f64,
 }
 
+/// One `[[read]]`: an A2L measurement name, or an address and size.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Read {
+    pub name: Option<String>,
+    pub address: Option<IntOrText>,
+    pub size: Option<usize>,
+}
+
 #[derive(Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Stop {
@@ -142,6 +174,11 @@ impl Config {
         }
         if cfg.headless && !cfg.connection.connect {
             return Err("headless = true needs [connection] connect = true".into());
+        }
+        for r in &cfg.read {
+            if r.name.is_none() && r.address.is_none() {
+                return Err("[[read]] needs name or address".into());
+            }
         }
         Ok(cfg)
     }
@@ -249,6 +286,11 @@ mod tests {
             [[write]]
             name = "gain"
             value = 2
+            [[read]]
+            name = "demo_counter"
+            [[read]]
+            address = "0x1000"
+            size = 4
             [stop]
             after_s = 60
             "#,
@@ -256,6 +298,8 @@ mod tests {
         .unwrap();
         assert_eq!(c.kind(), Some("TCP"));
         assert_eq!(c.write[0].value, 2.0);
+        assert_eq!(c.read.len(), 2);
+        assert_eq!(c.read[0].name.as_deref(), Some("demo_counter"));
         assert_eq!(c.stop.after_s, Some(60.0));
     }
 
