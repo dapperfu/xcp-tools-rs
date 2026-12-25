@@ -80,3 +80,13 @@ is on `PATH` (`server-reference/c/scripts/xcp_pio.py`).
 ## License
 
 MIT, see [`LICENSE`](LICENSE).
+
+## Logos
+
+<p>
+  <a href="docs/logos/XCP%20Client%20Automotive%20Diagnostics%20Logo-1.png"><img src="docs/logos/XCP%20Client%20Automotive%20Diagnostics%20Logo-1.png" alt="XCP Client Automotive Diagnostics Logo" width="180"></a>
+  <a href="docs/logos/CAN%20Bus%20XCP%20Client%20Logo-2.png"><img src="docs/logos/CAN%20Bus%20XCP%20Client%20Logo-2.png" alt="CAN Bus XCP Client Logo" width="180"></a>
+  <a href="docs/logos/XCP%20Client%20Waveform%20Connector%20Icon-3.png"><img src="docs/logos/XCP%20Client%20Waveform%20Connector%20Icon-3.png" alt="XCP Client Waveform Connector Icon" width="180"></a>
+  <a href="docs/logos/Open-Source%20Car%20Network%20Logo-5.png"><img src="docs/logos/Open-Source%20Car%20Network%20Logo-5.png" alt="Open-Source Car Network Logo" width="180"></a>
+  <a href="docs/logos/ECU%20Waveform%20Connector%20Badge-6.png"><img src="docs/logos/ECU%20Waveform%20Connector%20Badge-6.png" alt="ECU Waveform Connector Badge" width="180"></a>
+</p>
