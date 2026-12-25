@@ -436,7 +436,7 @@ checksum = "589f6da84c646204747d1270a2a5661ea66ed1cced2631d546fdfb155959f9ec"
 
 [[package]]
 name = "xcp-a2l"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "gimli",
  "object",
@@ -444,7 +444,7 @@ dependencies = [
 
 [[package]]
 name = "xcp-proto"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "libc",
  "serialport",
@@ -453,7 +453,7 @@ dependencies = [
 
 [[package]]
 name = "xcp-tools-pyo3"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "pyo3",
  "xcp-a2l",
@@ -462,7 +462,7 @@ dependencies = [
 
 [[package]]
 name = "xcp-wire"
-version = "0.1.0"
+version = "0.2.0"
 
 [[package]]
 name = "zlib-rs"

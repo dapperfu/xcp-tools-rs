@@ -4,7 +4,7 @@ build-backend = "maturin"
 
 [project]
 name = "xcp-tools"
-version = "0.1.0"
+version = "0.2.0"
 description = "Talk to XCP servers from Python through the Rust XCP master of xcp-tooling"
 readme = "README.md"
 requires-python = ">=3.9"

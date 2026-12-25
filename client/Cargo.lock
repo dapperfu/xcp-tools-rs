@@ -4455,7 +4455,7 @@ checksum = "ea6fc2961e4ef194dcbfe56bb845534d0dc8098940c7e5c012a258bfec6701bd"
 
 [[package]]
 name = "xcp-a2l"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "gimli",
  "object",
@@ -4463,7 +4463,7 @@ dependencies = [
 
 [[package]]
 name = "xcp-client"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "chrono",
  "eframe",
@@ -4479,7 +4479,7 @@ dependencies = [
 
 [[package]]
 name = "xcp-proto"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "libc",
  "serialport",
@@ -4488,7 +4488,7 @@ dependencies = [
 
 [[package]]
 name = "xcp-wire"
-version = "0.1.0"
+version = "0.2.0"
 
 [[package]]
 name = "xcursor"

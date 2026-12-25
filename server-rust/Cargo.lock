@@ -45,14 +45,14 @@ checksum = "a2c754d6c33795a1c324727428e5a7dedb5b06195f9890bdbcba760d3e246563"
 
 [[package]]
 name = "xcp-demo-rust"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "xcp-server",
 ]
 
 [[package]]
 name = "xcp-server"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "libc",
  "xcp-server-macros",
@@ -61,7 +61,7 @@ dependencies = [
 
 [[package]]
 name = "xcp-server-macros"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -70,4 +70,4 @@ dependencies = [
 
 [[package]]
 name = "xcp-wire"
-version = "0.1.0"
+version = "0.2.0"
