@@ -30,6 +30,7 @@ void loop()  { XCP_POLL(); XCP_EVENT("10ms"); }
 | [`client/xcp-a2l`](client/xcp-a2l) | Rust library and command line tool that writes the A2L file of a firmware build from its ELF file (DWARF types, the `xcp_symbols` section), linker map and `nm` listing. Also reads the A2L subset the client needs. |
 | [`client/xcp-client`](client/xcp-client) | Rust desktop application (egui): connect, list and plot measurements, edit calibrations, set up DAQ, and a command log. |
 | [`plans/`](plans) | The plan the first version was built from, with what is in and out of scope, and the plan of the Rust server. |
+| [`UPDATES.md`](UPDATES.md) | Back-ported history of the reconstructed 0.x feature versions, from the first working build. |
 | [`reference/`](reference) | Public documents on the protocol: the AUTOSAR XCP specification and the table of contents of the ASAM protocol layer standard. |
 
 Not included: STIM, flash programming (PGM), seed and key, and Vector XL
