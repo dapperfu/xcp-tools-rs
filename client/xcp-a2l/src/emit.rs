@@ -61,11 +61,12 @@ pub fn write_a2l(module: &Module) -> String {
     out.push_str("      /begin DAQ DYNAMIC 0 2 0 OPTIMISATION_TYPE_DEFAULT ADDRESS_EXTENSION_FREE IDENTIFICATION_FIELD_TYPE_ABSOLUTE GRANULARITY_ODT_ENTRY_SIZE_DAQ_BYTE 0xF8 NO_OVERLOAD_INDICATION\n");
     for ev in &module.events {
         out.push_str(&format!(
-            "        /begin EVENT \"{}\" \"{}\" {} DAQ 0xFF {} 6 0 /end EVENT\n",
+            "        /begin EVENT \"{}\" \"{}\" {} DAQ 0xFF {} {} 0 /end EVENT\n",
             text(&ev.name),
             text(&ev.name),
             ev.channel,
-            ev.cycle
+            ev.cycle,
+            ev.unit
         ));
     }
     out.push_str("      /end DAQ\n");

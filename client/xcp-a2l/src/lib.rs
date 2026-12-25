@@ -14,6 +14,7 @@ use std::path::Path;
 
 mod dwarf;
 mod emit;
+mod limits;
 mod mapfile;
 mod parse;
 pub mod transport;
@@ -91,6 +92,8 @@ pub struct Event {
     pub name: String,
     pub channel: u16,
     pub cycle: u32,
+    /// ASAM time unit: 6 = 1 ms, 7 = 10 ms, 8 = 100 ms.
+    pub unit: u32,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -178,16 +181,27 @@ pub fn merge_symbols(parts: &[Vec<RawSymbol>]) -> Vec<RawSymbol> {
     out
 }
 
-/// `10ms` -> 10. The A2L time cycle is one byte in units of 1 ms; 0 is not cyclic.
-fn event_cycle(name: &str) -> u32 {
-    let ms = if let Some(n) = name.strip_suffix("ms") {
+/// Purpose: Turn an event name into the A2L TIME_CYCLE and TIME_UNIT.
+/// Rationale: Names are `10ms` or `rate_10ms`. TIME_CYCLE is one byte, so a period
+///            above 255 ms uses unit 7 (10 ms) or 8 (100 ms).
+/// Assumptions: A name that is not a millisecond or second period is not cyclic.
+/// Constraints: Cycle 0 means not cyclic.
+/// Reference: Req: SRS012, plans/20261225_014957_library-tofix-closeout.md
+fn event_timing(name: &str) -> (u32, u32) {
+    let stem = name.strip_prefix("rate_").unwrap_or(name);
+    let ms = if let Some(n) = stem.strip_suffix("ms") {
         n.parse::<u32>().ok()
-    } else if let Some(n) = name.strip_suffix('s') {
+    } else if let Some(n) = stem.strip_suffix('s') {
         n.parse::<u32>().ok().and_then(|s| s.checked_mul(1000))
     } else {
         None
     };
-    ms.filter(|m| *m <= 255).unwrap_or(0)
+    match ms {
+        Some(m) if m > 0 && m <= 255 => (m, 6),
+        Some(m) if m > 0 && m % 10 == 0 && m / 10 <= 255 => (m / 10, 7),
+        Some(m) if m > 0 && m % 100 == 0 && m / 100 <= 255 => (m / 100, 8),
+        _ => (0, 6),
+    }
 }
 
 /// Raw value range of an A2L datatype.
@@ -242,10 +256,12 @@ pub fn module_with_events(name: &str, symbols: &[RawSymbol], event_order: &[Stri
         if ev.is_empty() || events.iter().any(|e| &e.name == ev) {
             continue;
         }
+        let (cycle, unit) = event_timing(ev);
         events.push(Event {
             name: ev.clone(),
             channel: events.len() as u16,
-            cycle: event_cycle(ev),
+            cycle,
+            unit,
         });
     }
     if events.is_empty() {
@@ -253,6 +269,7 @@ pub fn module_with_events(name: &str, symbols: &[RawSymbol], event_order: &[Stri
             name: "10ms".into(),
             channel: 0,
             cycle: 10,
+            unit: 6,
         });
     }
     let mut compu: Vec<CompuMethod> = Vec::new();
@@ -397,6 +414,27 @@ fn read_transports(path: &Path) -> Result<Vec<transport::Transport>, String> {
     let data = fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
     let file = object::File::parse(&*data).map_err(|e| format!("{}: {e}", path.display()))?;
     transport::read_transports(&file).map_err(|e| format!("{}: {e}", path.display()))
+}
+
+/// Purpose: Overlay CHARACTERISTIC min/max from `dk_xcp_limits` when that table is linked.
+/// Rationale: The firmware already rejects writes outside those bounds (SRS011).
+/// Assumptions: Table addresses are the calibration object addresses in the same ELF.
+/// Constraints: A missing table leaves the datatype range in place.
+/// Reference: Req: SRS011, IRS012, plans/20261225_014957_library-tofix-closeout.md
+fn apply_limit_table(module: &mut Module, path: &Path) -> Result<(), String> {
+    let data = fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let file = object::File::parse(&*data).map_err(|e| format!("{}: {e}", path.display()))?;
+    let table = limits::read_limits(&file).map_err(|e| format!("{}: {e}", path.display()))?;
+    if table.is_empty() {
+        return Ok(());
+    }
+    for c in &mut module.characteristics {
+        if let Some(lim) = table.iter().find(|l| l.address == c.address) {
+            c.lower = lim.min;
+            c.upper = lim.max;
+        }
+    }
+    Ok(())
 }
 
 fn read(path: &Path) -> Result<String, String> {
@@ -646,6 +684,9 @@ pub fn generate(opts: &Options) -> Result<Generated, String> {
             }
         }
     }
+    if let Some(path) = elf {
+        apply_limit_table(&mut module, path)?;
+    }
     Ok(Generated { module, warnings })
 }
 
@@ -687,6 +728,7 @@ mod tests {
         assert_eq!(m.characteristics[0].datatype, "FLOAT32_IEEE");
         assert!((m.compu[0].factor - 0.1).abs() < 1e-9);
         assert_eq!(m.events[0].name, "10ms");
+        assert_eq!((m.events[0].cycle, m.events[0].unit), (10, 6));
         let again = Module::parse(&m.write()).unwrap();
         assert_eq!(again.measurements[0].name, "demo_counter");
         assert_eq!(again.characteristics[0].address, 0x2000_0004);
@@ -843,6 +885,25 @@ OUTPUT(app.elf elf32-littlearm)
         assert_eq!(again, module);
         assert_eq!(again.measurements[0].event, "100ms");
         assert_eq!(again.events[1].channel, 1);
+    }
+
+    #[test]
+    fn rate_event_names_keep_their_period() {
+        assert_eq!(event_timing("rate_10ms"), (10, 6));
+        assert_eq!(event_timing("rate_5ms"), (5, 6));
+        assert_eq!(event_timing("rate_1000ms"), (100, 7));
+        assert_eq!(event_timing("100ms"), (100, 6));
+        let symbols = [RawSymbol {
+            name: "slow".into(),
+            address: 0x100,
+            size: 4,
+            datatype: "ULONG".into(),
+            event: "rate_1000ms".into(),
+            ..RawSymbol::default()
+        }];
+        let module = module_with_events("ecu", &symbols, &["rate_1000ms".to_string()]);
+        assert_eq!((module.events[0].cycle, module.events[0].unit), (100, 7));
+        assert!(module.write().contains("/begin EVENT \"rate_1000ms\" \"rate_1000ms\" 0 DAQ 0xFF 100 7 0 /end EVENT"));
     }
 
     #[test]

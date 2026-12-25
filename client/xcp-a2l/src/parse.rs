@@ -362,6 +362,7 @@ fn apply_block(
                 name: body[0].clone(),
                 channel: parse_num(&body[2]) as u16,
                 cycle: body.get(5).map(|s| parse_num(s) as u32).unwrap_or(0),
+                unit: body.get(6).map(|s| parse_num(s) as u32).unwrap_or(6),
             });
         }
         "MODULE" if body.len() >= 2 => {
