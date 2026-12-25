@@ -31,7 +31,7 @@
 <section>
   <h2>What it is</h2>
   <p><code>make deb</code> runs <code>packaging/deb.sh</code> and writes
-  <code>build/deb/xcp-tools_&lt;version&gt;_&lt;arch&gt;.deb</code>: the PC tools and the two demo
+  <code>build/deb/xcp-tools-&lt;tag&gt;_&lt;date&gt;&lt;time&gt;[+dirty].deb</code>: the PC tools and the two demo
   servers, ready to install on any Debian or Ubuntu machine.</p>
 </section>
 
@@ -53,9 +53,11 @@
 <section>
   <h2>Build and install</h2>
 <pre><code>make deb
-sudo apt install ./build/deb/xcp-tools_*_*.deb</code></pre>
-  <p><code>apt</code> also pulls in the desktop libraries <code>xcp-client</code> loads. <code>DEB_PREFIX</code>
-  changes the install prefix.</p>
+make deb-install</code></pre>
+  <p><code>make deb-install</code> runs <code>sudo apt install</code> on the <code>.deb</code>.
+  <code>apt</code> also pulls in the desktop libraries <code>xcp-client</code> loads. <code>DEB_PREFIX</code>
+  changes the install prefix. <code>make install</code> copies <code>xcp-a2l</code> and
+  <code>xcp-client</code> to <code>~/.local/bin</code>; <code>make uninstall</code> removes them.</p>
 </section>
 
 <section>
