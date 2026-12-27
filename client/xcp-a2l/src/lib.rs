@@ -14,12 +14,14 @@ use std::path::Path;
 
 mod dwarf;
 mod emit;
+mod folder;
 mod limits;
 mod mapfile;
 mod parse;
 pub mod transport;
 
 pub use dwarf::{ElfInfo, Variable, read_elf, symbols_from_elf};
+pub use folder::{BuildFiles, find_build, find_builds};
 pub use mapfile::{MapInfo, parse_map, symbols_from_map, symbols_from_nm};
 
 #[derive(Clone, Debug, PartialEq)]

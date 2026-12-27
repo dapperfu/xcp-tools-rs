@@ -8,14 +8,14 @@
 //! conversions and limits when a map or ELF is also passed.
 //!
 //! With no input flags, `xcp-a2l [dir]` scans `dir` (default `.`) for one
-//! `*.elf` and uses the `.map`, `.sys` (`nm -S` listing) and `.a2l` files of
-//! the same stem, writing `<stem>.a2l` there.
+//! `*.elf` and uses the `.map`, `.sym` or `.sys` (`nm -S` listing) and `.a2l`
+//! files named like it, writing `<name>.a2l` there. Only the ELF is required.
 
 use std::env;
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::ExitCode;
-use xcp_a2l::{Options, generate};
+use xcp_a2l::{Options, find_build, generate};
 
 fn main() -> ExitCode {
     let mut map = None;
@@ -50,8 +50,9 @@ fn main() -> ExitCode {
             "-h" | "--help" => {
                 println!(
                     "Usage: xcp-a2l --elf app.elf [options]
-       xcp-a2l [dir]     scan dir (default .) for <name>.elf, .map, .sys
-                         and write <name>.a2l there
+       xcp-a2l [dir]     use the build folder dir (default .): <name>.elf and,
+                         when present, <name>.map, .sym or .sys, and .a2l;
+                         writes <name>.a2l there
 
 Options:
   --elf <file>      ELF with DWARF debug info to read variables from
@@ -83,10 +84,16 @@ Options:
     }
     if map.is_none() && elf.is_none() && sym.is_none() && a2l.is_none() {
         let dir = dir.unwrap_or_else(|| PathBuf::from("."));
-        match scan(&dir) {
+        match find_build(&dir) {
             Ok(found) => {
                 if !quiet {
-                    eprintln!("using {}", found.elf.display());
+                    for path in [&found.map, &found.sym, &found.a2l]
+                        .into_iter()
+                        .flatten()
+                        .chain([&found.elf])
+                    {
+                        eprintln!("using {}", path.display());
+                    }
                 }
                 elf = Some(found.elf);
                 map = found.map;
@@ -142,42 +149,4 @@ Options:
             ExitCode::from(1)
         }
     }
-}
-
-struct Found {
-    elf: PathBuf,
-    map: Option<PathBuf>,
-    sym: Option<PathBuf>,
-    a2l: Option<PathBuf>,
-    out: PathBuf,
-}
-
-/// Find the single `*.elf` in `dir` and its same-stem companions.
-fn scan(dir: &Path) -> Result<Found, String> {
-    let entries = fs::read_dir(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
-    let mut elfs: Vec<PathBuf> = entries
-        .filter_map(|e| e.ok().map(|e| e.path()))
-        .filter(|p| p.is_file() && p.extension().is_some_and(|x| x == "elf"))
-        .collect();
-    elfs.sort();
-    let elf = match elfs.len() {
-        0 => return Err(format!("no .elf file in {}", dir.display())),
-        1 => elfs.remove(0),
-        _ => {
-            let names: Vec<String> = elfs.iter().map(|p| p.display().to_string()).collect();
-            return Err(format!(
-                "several .elf files in {}: {}; pass --elf",
-                dir.display(),
-                names.join(", ")
-            ));
-        }
-    };
-    let with = |ext: &str| Some(elf.with_extension(ext)).filter(|p| p.is_file());
-    Ok(Found {
-        map: with("map"),
-        sym: with("sys"),
-        a2l: with("a2l"),
-        out: elf.with_extension("a2l"),
-        elf,
-    })
 }
