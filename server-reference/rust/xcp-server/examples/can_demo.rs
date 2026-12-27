@@ -1,4 +1,4 @@
-//! XCP demo ECU on Linux SocketCAN, the Rust counterpart of
+//! XCP demo ECU on CAN (Linux SocketCAN, or vcan-rs on Windows), the Rust counterpart of
 //! `server-reference/c/examples/posix_demo/can_demo.c`.
 //!
 //! ```text
@@ -10,8 +10,8 @@
 
 use std::time::{Duration, Instant};
 
+use xcp_server::hostcan::HostCan;
 use xcp_server::net::MonotonicClock;
-use xcp_server::socketcan::SocketCan;
 use xcp_server::{Config, Event, Server, Unit, Unrestricted, calibration, measurement};
 
 static EV_10MS: Event = Event::new(c"10ms", 10, Unit::Ms1);
@@ -31,7 +31,8 @@ fn main() -> std::io::Result<()> {
             "Usage: can_demo [ifname]
 
 Arguments:
-  ifname       SocketCAN interface (default: vcan0)
+  ifname       CAN interface: SocketCAN on Linux, vcan-rs on Windows, or
+               vcan0@host:port for a socketcand server (default: vcan0)
 
 Options:
   -h, --help   show this help"
@@ -47,7 +48,7 @@ Options:
         memory,
         MonotonicClock,
     );
-    let mut can = SocketCan::open(&ifname, 0x7E0, 0x7E1)?;
+    let mut can = HostCan::open(&ifname, 0x7E0, 0x7E1)?;
     println!(
         "xcp_demo_can on {ifname}  cmd 0x7E0  res 0x7E1  counter @ {:p}",
         demo_counter.as_ptr()

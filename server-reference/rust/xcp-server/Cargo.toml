@@ -15,6 +15,9 @@ xcp-server-macros = { workspace = true, optional = true }
 critical-section = { version = "1.2", optional = true }
 embedded-can = { version = "0.4", optional = true }
 embedded-io = { version = "0.6", optional = true }
+xcp-host = { workspace = true, optional = true }
+
+[target.'cfg(target_os = "linux")'.dependencies]
 libc = { version = "0.2", optional = true }
 
 [features]
@@ -27,8 +30,9 @@ critical-section = ["dep:critical-section"]
 embedded-can = ["dep:embedded-can"]
 # XCP on SxI with an embedded-io reader and writer
 embedded-io = ["dep:embedded-io"]
-# Hosts: TCP and UDP, Linux SocketCAN, a monotonic clock, the task service
-std = ["dep:libc"]
+# Hosts: TCP and UDP, CAN with Linux SocketCAN or socketcand, a monotonic
+# clock, the task service
+std = ["dep:libc", "dep:xcp-host"]
 
 [dev-dependencies]
 libc = "0.2"

@@ -6,31 +6,25 @@
 //! served at a time: the newest TCP connection wins, and on UDP only a
 //! CONNECT moves the session to another peer.
 
-#![cfg(unix)]
-
 use std::io::{self, ErrorKind, Read, Write};
 use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream, UdpSocket};
-use std::os::fd::{AsRawFd, RawFd};
-use std::time::Duration;
+use std::sync::OnceLock;
+use std::time::{Duration, Instant};
 
+use xcp_host::poll;
 use xcp_wire::cmd;
 
 use crate::frame::{self, Deframer};
 use crate::{Clock, Transmit, Xcp};
 
-/// Microseconds of the monotonic clock, as the C server's POSIX port.
+/// Microseconds of the monotonic clock since the first timestamp.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct MonotonicClock;
 
 impl Clock for MonotonicClock {
     fn timestamp(&mut self) -> u32 {
-        let mut ts = libc::timespec {
-            tv_sec: 0,
-            tv_nsec: 0,
-        };
-        // SAFETY: ts is a valid timespec.
-        unsafe { libc::clock_gettime(libc::CLOCK_MONOTONIC, &mut ts) };
-        (ts.tv_sec as u64 * 1_000_000 + ts.tv_nsec as u64 / 1000) as u32
+        static START: OnceLock<Instant> = OnceLock::new();
+        START.get_or_init(Instant::now).elapsed().as_micros() as u32
     }
 }
 
@@ -51,16 +45,6 @@ pub struct Sender {
     buf: Vec<u8>,
 }
 
-fn wait(fd: RawFd, events: libc::c_short, timeout_ms: i32) -> bool {
-    let mut p = libc::pollfd {
-        fd,
-        events,
-        revents: 0,
-    };
-    // SAFETY: one valid pollfd.
-    unsafe { libc::poll(&mut p, 1, timeout_ms) > 0 }
-}
-
 impl Transmit for Sender {
     fn send(&mut self, packet: &[u8]) {
         self.buf.resize(frame::HEADER + packet.len(), 0);
@@ -79,7 +63,7 @@ impl Transmit for Sender {
                         Ok(n) => rest = &rest[n..],
                         Err(e) if e.kind() == ErrorKind::Interrupted => {}
                         Err(e) if e.kind() == ErrorKind::WouldBlock => {
-                            if !wait(tcp.as_raw_fd(), libc::POLLOUT, 100) {
+                            if !poll::writable(tcp, Duration::from_millis(100)) {
                                 return; // the master is not reading: drop
                             }
                         }
@@ -138,46 +122,21 @@ impl Ethernet {
     /// Waits up to `timeout` for a command, a connection or a hang-up, and
     /// handles what is there (`xcp_posix_poll()`).
     pub fn poll(&mut self, server: &mut dyn Xcp, timeout: Duration) -> io::Result<()> {
-        let mut fds = [
-            libc::pollfd {
-                fd: self.sender.udp.as_raw_fd(),
-                events: libc::POLLIN,
-                revents: 0,
-            },
-            libc::pollfd {
-                fd: self.listener.as_raw_fd(),
-                events: libc::POLLIN,
-                revents: 0,
-            },
-            libc::pollfd {
-                fd: -1,
-                events: libc::POLLIN,
-                revents: 0,
-            },
-        ];
-        if let Some(tcp) = &self.sender.tcp {
-            fds[2].fd = tcp.as_raw_fd();
-        }
-        let timeout_ms = timeout.as_micros().div_ceil(1000).min(i32::MAX as u128) as i32;
-        // SAFETY: three valid pollfds; a negative fd is ignored.
-        let rc = unsafe { libc::poll(fds.as_mut_ptr(), 3, timeout_ms) };
-        if rc < 0 {
-            let e = io::Error::last_os_error();
-            return if e.kind() == ErrorKind::Interrupted {
-                Ok(())
-            } else {
-                Err(e)
-            };
-        }
-        if rc == 0 {
-            return Ok(());
-        }
+        let tcp = self.sender.tcp.as_ref();
+        let [udp_ready, connection, tcp_ready] = poll::readable(
+            [
+                Some(&self.sender.udp),
+                Some(&self.listener),
+                tcp.map(|t| t as &dyn poll::Socket),
+            ],
+            timeout,
+        )?;
 
-        if fds[0].revents & libc::POLLIN != 0 {
+        if udp_ready {
             self.poll_udp(server);
         }
 
-        if fds[1].revents & libc::POLLIN != 0 {
+        if connection {
             if let Ok((stream, _)) = self.listener.accept() {
                 self.tcp_drop(server); // the newest master wins
                 let _ = stream.set_nonblocking(true);
@@ -187,7 +146,7 @@ impl Ethernet {
             }
         }
 
-        if fds[2].fd >= 0 && fds[2].revents & (libc::POLLIN | libc::POLLHUP | libc::POLLERR) != 0 {
+        if tcp_ready {
             self.poll_tcp(server);
         }
         Ok(())

@@ -1,5 +1,5 @@
-//! XCP host server on Linux SocketCAN (real or virtual) with three test
-//! signals and three LEDs.
+//! XCP host server on CAN (Linux SocketCAN, or vcan-rs on Windows; real or
+//! virtual) with three test signals and three LEDs.
 //!
 //! Measurements (event `10ms`), each 1 Hz and in the range 0..=1:
 //! `sig_sine`, `sig_square`, `sig_sawtooth`.
@@ -21,8 +21,8 @@
 use std::f32::consts::TAU;
 use std::time::{Duration, Instant};
 
+use xcp_server::hostcan::HostCan;
 use xcp_server::net::MonotonicClock;
-use xcp_server::socketcan::SocketCan;
 use xcp_server::{Config, Event, Server, Unit, Unrestricted, calibration, measurement};
 
 static EV_10MS: Event = Event::new(c"10ms", 10, Unit::Ms1);
@@ -75,7 +75,8 @@ fn main() -> std::io::Result<()> {
             "Usage: signals_can [ifname] [cmd_id] [res_id]
 
 Arguments:
-  ifname       SocketCAN interface (default: vcan0)
+  ifname       CAN interface: SocketCAN on Linux, vcan-rs on Windows, or
+               vcan0@host:port for a socketcand server (default: vcan0)
   cmd_id       CAN id of master commands (default: 0x7E0, hex with 0x)
   res_id       CAN id of server responses (default: 0x7E1, hex with 0x)
 
@@ -97,7 +98,7 @@ Options:
         memory,
         MonotonicClock,
     );
-    let mut can = SocketCan::open(&ifname, cmd_id, res_id)?;
+    let mut can = HostCan::open(&ifname, cmd_id, res_id)?;
     println!("xcp_signals on {ifname}  cmd {cmd_id:#X}  res {res_id:#X}");
 
     let start = Instant::now();

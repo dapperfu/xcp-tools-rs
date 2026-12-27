@@ -71,6 +71,13 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a2c754d6c33795a1c324727428e5a7dedb5b06195f9890bdbcba760d3e246563"
 
 [[package]]
+name = "xcp-host"
+version = "0.2.0"
+dependencies = [
+ "libc",
+]
+
+[[package]]
 name = "xcp-server"
 version = "0.2.0"
 dependencies = [
@@ -78,6 +85,7 @@ dependencies = [
  "embedded-can",
  "embedded-io",
  "libc",
+ "xcp-host",
  "xcp-server-macros",
  "xcp-wire",
 ]

@@ -38,7 +38,7 @@
 //! | --- | --- |
 //! | `embedded-can` | [`can`]: one packet per CAN frame, any `embedded-can` driver |
 //! | `embedded-io` | [`sxi`]: serial byte stream with `LEN`/`CTR` framing |
-//! | `std` | [`net`]: TCP and UDP on one port; [`socketcan`]: Linux SocketCAN; [`task`]: command and event threads |
+//! | `std` | [`net`]: TCP and UDP on one port; [`hostcan`]: CAN through Linux SocketCAN (`socketcan`) or a socketcand server ([`socketcand`]), such as vcan-rs on Windows; [`task`]: command and event threads |
 //!
 //! [`frame`] has the `LEN`/`CTR` framing itself, for a transport of your own.
 
@@ -52,11 +52,15 @@ mod var;
 #[cfg(feature = "embedded-can")]
 pub mod can;
 #[cfg(feature = "std")]
+pub mod hostcan;
+#[cfg(feature = "std")]
 pub mod net;
 #[cfg(feature = "critical-section")]
 mod shared;
 #[cfg(all(feature = "std", target_os = "linux"))]
 pub mod socketcan;
+#[cfg(feature = "std")]
+pub mod socketcand;
 #[cfg(feature = "embedded-io")]
 pub mod sxi;
 #[cfg(feature = "std")]
