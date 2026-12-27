@@ -29,6 +29,7 @@ void loop()  { XCP_POLL(); XCP_EVENT("10ms"); }
 | [`client/xcp-proto`](client/xcp-proto) | Rust library: the XCP master over TCP, serial and SocketCAN, DAQ decoding, and a mock server for tests. Its packets are those of `server-reference/rust/xcp-wire`, the crate the Rust server uses. |
 | [`client/xcp-a2l`](client/xcp-a2l) | Rust library and command line tool that writes the A2L file of a firmware build from its ELF file (DWARF types, the `xcp_symbols` section), linker map and `nm` listing. Also reads the A2L subset the client needs. |
 | [`client/xcp-client`](client/xcp-client) | Rust desktop application (egui): connect, list and plot measurements, edit calibrations, set up DAQ, and a command log. |
+| [`client/xcp-gui`](client/xcp-gui) | Rust desktop application (egui): a front end that runs `xcp-a2l`, `xcp-client` and the demo servers from forms and shows their output. |
 | [`plans/`](plans) | The plan the first version was built from, with what is in and out of scope, and the plan of the Rust server. |
 | [`UPDATES.md`](UPDATES.md) | Back-ported history of the reconstructed 0.x feature versions, from the first working build. |
 | [`reference/`](reference) | Public documents on the protocol: the AUTOSAR XCP specification and the table of contents of the ASAM protocol layer standard. |
@@ -50,13 +51,15 @@ lists them. It needs CMake and a C compiler for the server (Linux) and Rust
 | `make run-demo-c`, `make run-demo-rust` | bring up `vcan0` (`CAN_IF=...`, needs sudo the first time) and run the C or Rust demo server; then `make run A2L=server-c/demo.a2l` (or `server-rust/demo.a2l`) |
 | `make demo` | run `xcp_demo`, a demo ECU on TCP and UDP port 5555 (`PORT=...`), for trying the client without hardware; `make demo-rust` runs the one of the Rust server |
 | `make run` | run the desktop client |
-| `make install` | install `xcp-a2l` and `xcp-client` into `~/.local/bin` (`PREFIX=...`) |
-| `make uninstall` | remove `xcp-a2l` and `xcp-client` from `~/.local/bin` |
+| `make run-gui` | run the front end of all the tools (`BUILD=<folder>` opens a build folder) |
+| `make install` | install `xcp-a2l`, `xcp-client` and `xcp-gui` into `~/.local/bin` (`PREFIX=...`) |
+| `make uninstall` | remove `xcp-a2l`, `xcp-client` and `xcp-gui` from `~/.local/bin` |
 | `make deb` | `.deb` of the host tools and the two demo servers, named `{proj}-{tag}_{date}{time}[+dirty].deb`, installed under `/opt/xcp-tools` with each program on `PATH` |
 | `make deb-install` | build that `.deb` and install it with `sudo apt install` |
+| `make win` | on Windows: a self-extracting installer of the host tools for `C:\e200-toolchain`, in `build/win` |
 | `make fmt`, `make lint` | format the Rust code, run clippy |
 | `make check` | format check, clippy and all tests |
-| `make clean` | remove `server-reference/c/build`, `server-reference/rust/target`, `client/target` and the `.deb` |
+| `make clean` | remove `server-reference/c/build`, `server-reference/rust/target`, `client/target`, the `.deb` and the Windows installer |
 
 `make deb` writes `build/deb/xcp-tools-<tag>_<date><time>[+dirty].deb`.
 It packages the PC programs `xcp-a2l` and `xcp-client` and the demo servers
@@ -73,10 +76,32 @@ make deb-install
 
 `apt` also installs the desktop libraries `xcp-client` loads.
 
+### Windows
+
+`make win` builds `xcp-a2l`, `xcp-client` and `xcp-gui` and packs them into
+`build/win/xcp-tools-<tag>_<date><time>[+dirty]-setup.exe`. Run it from an
+MSYS2 shell with Rust and NSIS (`pacman -S mingw-w64-ucrt-x86_64-nsis`).
+
+The installer proposes `C:\e200-toolchain`, adds the programs to its `bin`
+folder and an "XCP Tools" entry to the Start menu, and needs no administrator
+rights. `/S` installs silently and `/D=<folder>` changes the folder.
+Uninstalling removes only those files, never the toolchain. `PATH` is not
+changed. The demo servers need Linux SocketCAN and are not included.
+
+### A2L files
+
 An A2L file for a firmware build, once `xcp-a2l` is installed:
 
 ```bash
 xcp-a2l --elf app.elf --map app.map --out app.a2l
+```
+
+Or name the build folder. It must hold one `.elf`; the `.map`, `.sym` or
+`.sys` (`nm -S` listing) and `.a2l` with the same name are used when present,
+and the result is `<name>.a2l` in that folder:
+
+```bash
+xcp-a2l path/to/build
 ```
 
 In a PlatformIO project the library does this after each link, when `xcp-a2l`
