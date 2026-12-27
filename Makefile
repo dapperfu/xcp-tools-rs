@@ -6,7 +6,8 @@
 # server-c/ and server-rust/ are the two demo servers (same signals, same
 # calibrations) for `make run-demo-c` / `make run-demo-rust`; the client tools
 # (Rust, cargo) build into client/target.
-# `make deb` packs the host tools into a .deb. `make help` lists the targets.
+# `make deb` packs the host tools into a .deb, `make win` into a Windows
+# installer. `make help` lists the targets.
 #
 # Variables:
 #   BUILD_TYPE  CMake build type of the server (default: RelWithDebInfo)
@@ -26,6 +27,7 @@ PREFIX     ?= $(HOME)/.local
 DEB_PROJ   ?= xcp-tools
 DEB_PREFIX ?= /opt/xcp-tools
 DEB_DEST   ?= build/deb
+WIN_DEST   ?= build/win
 RPI_ARCH   ?= arm64
 DOCKER     ?= docker
 RPI_IMAGE  ?= xcp-tooling-rpi
@@ -49,7 +51,7 @@ CLIENT_DIR   := client
 .DEFAULT_GOAL := help
 
 .PHONY: a2l-tool help all build server server-rust client test test-server \
-        test-server-rust test-client test-demo demo demo-rust signals demo-signals vcan run run-demo-c run-demo-rust run-client-c run-client-rust demo-c demo-rust-server test-demo install uninstall deb deb-install deb-rpi setup \
+        test-server-rust test-client test-demo demo demo-rust signals demo-signals vcan run run-gui run-demo-c run-demo-rust run-client-c run-client-rust demo-c demo-rust-server test-demo install uninstall deb deb-install deb-rpi win setup \
         fmt fmt-check lint check submodules clean
 
 help: ## List the targets
@@ -145,16 +147,20 @@ run-client-c: ## Run xcp-client on CAN_IF against the C demo server (server-c/cl
 run-client-rust: ## Run xcp-client on CAN_IF against the Rust demo server (server-rust/client.toml)
 	$(CARGO) run --release --manifest-path $(CLIENT_DIR)/Cargo.toml -p xcp-client -- --config '$(abspath server-rust/client.toml)'
 
+run-gui: client ## Run the front end of all the tools (xcp-gui); BUILD=<folder> opens a build folder
+	$(CLIENT_DIR)/target/release/xcp-gui $(if $(BUILD),'$(abspath $(BUILD))')
+
 run: ## Run the desktop client (xcp-client); A2L=<file> loads it at startup
 	$(CARGO) run --release --manifest-path $(CLIENT_DIR)/Cargo.toml -p xcp-client -- $(if $(A2L),--a2l '$(abspath $(A2L))')
 
-install: client ## Install xcp-a2l and xcp-client into PREFIX/bin (default ~/.local/bin)
+install: client ## Install xcp-a2l, xcp-client and xcp-gui into PREFIX/bin (default ~/.local/bin)
 	install -d "$(PREFIX)/bin"
 	install -m 0755 $(CLIENT_DIR)/target/release/xcp-a2l "$(PREFIX)/bin/xcp-a2l"
 	install -m 0755 $(CLIENT_DIR)/target/release/xcp-client "$(PREFIX)/bin/xcp-client"
+	install -m 0755 $(CLIENT_DIR)/target/release/xcp-gui "$(PREFIX)/bin/xcp-gui"
 
-uninstall: ## Remove xcp-a2l and xcp-client from PREFIX/bin (default ~/.local/bin)
-	rm -f "$(PREFIX)/bin/xcp-a2l" "$(PREFIX)/bin/xcp-client"
+uninstall: ## Remove xcp-a2l, xcp-client and xcp-gui from PREFIX/bin (default ~/.local/bin)
+	rm -f "$(PREFIX)/bin/xcp-a2l" "$(PREFIX)/bin/xcp-client" "$(PREFIX)/bin/xcp-gui"
 
 deb: client demo-c demo-rust-server ## Build a .deb named {proj}-{tag}_{date}{time}[+dirty].deb
 	DEMO_C_DIR='$(abspath $(DEMO_C_DIR))' DEMO_RUST_DIR='$(abspath $(DEMO_R_DIR))' DEB_PREFIX='$(DEB_PREFIX)' DEB_DEST='$(abspath $(DEB_DEST))' CLIENT_DIR='$(abspath $(CLIENT_DIR))' packaging/deb.sh
@@ -169,6 +175,9 @@ deb-rpi: ## Cross-build the .deb for a Raspberry Pi in Docker (RPI_ARCH=arm64|ar
 	$(DOCKER) run --rm -u $$(id -u):$$(id -g) -v '$(CURDIR)':/src -w /src \
 		-e RPI_ARCH=$(RPI_ARCH) -e DEB_PREFIX='$(DEB_PREFIX)' -e BUILD_TYPE=$(BUILD_TYPE) \
 		$(RPI_IMAGE) packaging/deb-rpi.sh
+
+win: ## Build a self-extracting Windows installer for C:\e200-toolchain (build/win, needs NSIS)
+	CARGO='$(CARGO)' CLIENT_DIR='$(abspath $(CLIENT_DIR))' WIN_DEST='$(abspath $(WIN_DEST))' sh packaging/win.sh
 
 ########################################################################
 # Housekeeping
@@ -196,8 +205,8 @@ check: fmt-check lint test ## What to run before a commit: format check, lint, t
 submodules: ## Fetch the git submodules (.cursor/rules)
 	git submodule update --init --recursive
 
-clean: ## Remove the reference builds, the demo builds, client/target and the .deb
-	rm -rf $(SERVER_BUILD) $(DEB_DEST)
+clean: ## Remove the reference builds, the demo builds, client/target, the .deb and the installer
+	rm -rf $(SERVER_BUILD) $(DEB_DEST) $(WIN_DEST)
 	cd $(RUST_DIR) && $(CARGO) clean
 	cd $(CLIENT_DIR) && $(CARGO) clean
 	rm -rf $(DEMO_C_DIR)/build
