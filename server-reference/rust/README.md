@@ -10,6 +10,7 @@ command streams.
 | --- | --- |
 | [`xcp-wire`](xcp-wire) | The packets of the protocol, for a server and for a master: `Command` and `Response` with `parse` and `encode` in either byte order, and the codes under them. |
 | [`xcp-server`](xcp-server) | The server. The core does no I/O; the transports are cargo features. |
+| [`xcp-host`](xcp-host) | For programs on a PC, Unix and Windows: waiting on sockets, and the socketcand protocol. The server's `std` transports and the master use it. |
 | [`xcp-server-macros`](xcp-server-macros) | `#[measurement]` and `#[calibration]`, re-exported by `xcp-server`. |
 
 ## Use
@@ -42,6 +43,8 @@ An annotated variable is a `Var<T>` with `get`, `set` and `update`. Its value
 has the variable's name as its symbol, and a record in the `xcp_symbols`
 section with the layout of the C macros `XCP_MEAS` and `XCP_CAL`, so
 `xcp-a2l` writes the A2L file of a Rust image as it does for a C one. The
+record also names the value's type, for images without DWARF such as those of
+the MSVC toolchain. The
 linker must keep that section: `KEEP(*(xcp_symbols))` in a linker script, or
 `-z nostart-stop-gc` on a host (see `xcp-server/build.rs`).
 
@@ -61,7 +64,7 @@ What depends on the target is a trait:
 | `embedded-can` | `can` | CAN with an `embedded-can` driver |
 | `embedded-io` | `sxi` | a serial line with `embedded-io` |
 | `critical-section` | `Shared` | one server used by the main loop and by interrupts |
-| `std` | `net`, `socketcan`, `task` | TCP and UDP, Linux SocketCAN, and a service with a command thread and an event thread (the counterpart of the FreeRTOS port) |
+| `std` | `net`, `hostcan`, `socketcan`, `socketcand`, `task` | TCP and UDP, CAN with Linux SocketCAN or a socketcand server such as vcan-rs on Windows (`hostcan` picks by the interface's name), and a service with a command thread and an event thread (the counterpart of the FreeRTOS port) |
 
 ## Build and test
 
@@ -83,7 +86,8 @@ The tests need a C compiler: `tests/differential.rs` compiles
 `server-reference/c/src/xcp_core.c` in six configurations and sends 150 random streams of
 commands, events and disconnects to each and to the Rust core. Responses, DAQ
 packets and the memory afterwards must be equal. `tests/transports.rs` covers
-the framing and each transport except SocketCAN. `xcp-wire/tests/packets.rs`
+the framing and each transport except SocketCAN and socketcand; `tests/socketcand.rs` has the
+latter, against a stand-in for the server. `xcp-wire/tests/packets.rs`
 checks the packets against known bytes in both byte orders, and that `parse`
 reads what `encode` writes. `make test-server-rust` also
 runs the C server's host test (`server-reference/c/tests/test_demo.py`) against the Rust
