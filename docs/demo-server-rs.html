@@ -38,7 +38,7 @@
 <section>
   <h2>Transports, both at once</h2>
   <div class="grid">
-    <div class="card"><h3>XCP on CAN</h3><p>Linux SocketCAN, default <code>vcan0</code>. Commands on id <code>0x7E0</code>, responses on <code>0x7E1</code>.</p></div>
+    <div class="card"><h3>XCP on CAN</h3><p>Linux SocketCAN, or vcan-rs on Windows, default <code>vcan0</code>. <code>vcan0@host:port</code> uses any socketcand server. Commands on id <code>0x7E0</code>, responses on <code>0x7E1</code>.</p></div>
     <div class="card"><h3>XCP on Ethernet</h3><p>TCP and UDP on <code>0.0.0.0:5555</code>.</p></div>
     <div class="card"><h3>One master at a time</h3><p>A CONNECT on either transport takes the session over.</p></div>
   </div>
