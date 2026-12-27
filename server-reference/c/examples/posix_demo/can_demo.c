@@ -1,6 +1,8 @@
-/* SocketCAN demo. Build with XCP_MAX_CTO=8 and XCP_MAX_DTO=8.
+/* CAN demo. Build with XCP_MAX_CTO=8 and XCP_MAX_DTO=8.
  *   sudo ip link add dev vcan0 type vcan && sudo ip link set up vcan0
  *   ./xcp_demo_can vcan0
+ * On Windows, or for vcan0@host:port, it uses a socketcand server such as
+ * vcan-gateway of vcan-rs.
  * Master uses command id 0x7E0 and response id 0x7E1.
  */
 #define _POSIX_C_SOURCE 200809L
@@ -10,6 +12,7 @@
 #include <time.h>
 #include <unistd.h>
 #include "xcp.h"
+#include "xcp_socketcand.h"
 
 volatile uint32_t XCP_MEAS(demo_counter, "10ms");
 volatile uint8_t XCP_CAL(demo_enable);
@@ -36,17 +39,30 @@ int main(int argc, char **argv)
 {
     for (int i = 1; i < argc; i++) {
         if (strcmp(argv[i], "-h") == 0 || strcmp(argv[i], "--help") == 0) {
-            printf("Usage: %s [ifname]\n\nArguments:\n  ifname       SocketCAN interface (default: vcan0)\n\nOptions:\n  -h, --help   show this help\n", argv[0]);
+            printf("Usage: %s [ifname]\n\nArguments:\n  ifname       CAN interface, or vcan0@host:port for a socketcand server (default: vcan0)\n\nOptions:\n  -h, --help   show this help\n", argv[0]);
             return 0;
         }
     }
     const char *ifname = argc > 1 ? argv[1] : "vcan0";
+    int (*poll_can)(int) = NULL;
     int64_t next;
 
     demo_enable = 1;
-    if (xcp_socketcan_init(ifname, 0x7E0, 0x7E1) != 0) {
-        perror("xcp_socketcan_init");
-        return 1;
+#ifdef __linux__
+    if (!strchr(ifname, '@')) {
+        if (xcp_socketcan_init(ifname, 0x7E0, 0x7E1) != 0) {
+            perror("xcp_socketcan_init");
+            return 1;
+        }
+        poll_can = xcp_socketcan_poll;
+    }
+#endif
+    if (!poll_can) {
+        if (xcp_socketcand_init(ifname, 0x7E0, 0x7E1) != 0) {
+            fprintf(stderr, "%s\n", xcp_scd_error());
+            return 1;
+        }
+        poll_can = xcp_socketcand_poll;
     }
     xcp_set_events(events, 1);
     printf("xcp_demo_can on %s  cmd 0x7E0  res 0x7E1  counter @ %p\n",
@@ -56,13 +72,16 @@ int main(int argc, char **argv)
     for (;;) {
         int64_t wait = next - now_us();
         if (wait > 0) {
-            xcp_socketcan_poll((int)((wait + 999) / 1000));
+            if (poll_can((int)((wait + 999) / 1000)) < 0) {
+                fprintf(stderr, "CAN interface lost\n");
+                return 1;
+            }
             continue;
         }
         next += 10000;
         if (demo_enable)
             demo_counter++;
         XCP_EVENT("10ms");
-        xcp_socketcan_poll(0);
+        poll_can(0);
     }
 }

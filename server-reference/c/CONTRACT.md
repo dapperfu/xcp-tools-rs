@@ -15,6 +15,8 @@ Wire format
 - XCP on CAN (Linux SocketCAN): one raw packet per classic CAN frame, MAX_CTO = MAX_DTO = 8.
   Default IDs: master to slave (command) `0x7E0`, slave to master (response and DAQ) `0x7E1`, standard 11-bit.
   `xcp_socketcan_init(ifname, cmd_id, res_id)` / `xcp_socketcan_poll`. No Ethernet header on CAN.
+  The same frames through a socketcand server (vcan-rs on Windows):
+  `xcp_socketcand_init("vcan0" or "vcan0@host:port", cmd_id, res_id)` / `xcp_socketcand_poll`.
 - Multi-byte fields inside packets use the slave's byte order, reported in CONNECT (`COMM_MODE_BASIC` bit 0).
   Address granularity BYTE. Standard communication model only (no block / interleaved mode).
 
