@@ -32,18 +32,27 @@ RPI_ARCH   ?= arm64
 DOCKER     ?= docker
 RPI_IMAGE  ?= xcp-tooling-rpi
 
+# Programs end in .exe on Windows, where vcan-rs provides the CAN interfaces.
+WINDOWS      := $(findstring _NT,$(shell uname -s))
+EXE          := $(if $(WINDOWS),.exe)
+ifdef WINDOWS
+# Git Bash passes MSYS2's make no TMP; link.exe then writes to C:\WINDOWS.
+export TMP  := $(or $(TMP),$(shell cygpath -w /tmp))
+export TEMP := $(TMP)
+endif
+
 SERVER_DIR   := server-reference/c
 SERVER_BUILD := $(SERVER_DIR)/build
 RUST_DIR     := server-reference/rust
 DEMO_C_DIR   := server-c
-DEMO_C_BIN   := $(DEMO_C_DIR)/build/xcp_demo_c
+DEMO_C_BIN   := $(DEMO_C_DIR)/build/xcp_demo_c$(EXE)
 DEMO_C_A2L   := $(DEMO_C_DIR)/demo.a2l
 DEMO_R_DIR   := server-rust
-DEMO_R_BIN   := $(DEMO_R_DIR)/target/release/xcp-demo-rust
+DEMO_R_BIN   := $(DEMO_R_DIR)/target/release/xcp-demo-rust$(EXE)
 DEMO_R_A2L   := $(DEMO_R_DIR)/demo.a2l
 A2L_TOOL     := client/target/release/xcp-a2l
 RUST_DEMO    := $(RUST_DIR)/target/release/examples/posix_demo
-SIGNALS      := $(RUST_DIR)/target/release/examples/signals_can
+SIGNALS      := $(RUST_DIR)/target/release/examples/signals_can$(EXE)
 SIGNALS_A2L  := $(RUST_DIR)/xcp-server/examples/signals_can.a2l
 CAN_IF       ?= vcan0
 CLIENT_DIR   := client
@@ -109,14 +118,19 @@ demo: server ## Run the demo ECU on TCP and UDP port PORT (stop with Ctrl-C)
 demo-rust: server-rust ## The same demo ECU from the Rust server
 	$(RUST_DEMO) $(PORT)
 
-signals: ## Build the SocketCAN signals server and regenerate its A2L
+signals: ## Build the CAN signals server and regenerate its A2L
 	cd $(RUST_DIR) && CARGO_PROFILE_RELEASE_DEBUG=true $(CARGO) build --release --example signals_can --features std
 	cd $(CLIENT_DIR) && $(CARGO) build --release -p xcp-a2l
 	$(CLIENT_DIR)/target/release/xcp-a2l --elf $(SIGNALS) --a2l $(SIGNALS_A2L) --out $(SIGNALS_A2L)
 
+ifdef WINDOWS
+vcan:
+	@echo 'CAN_IF=$(CAN_IF) must be started in vcan-rs, with vcan-gateway running'
+else
 vcan: ## Create and bring up the virtual CAN interface CAN_IF (needs sudo)
 	ip link show $(CAN_IF) >/dev/null 2>&1 || sudo ip link add dev $(CAN_IF) type vcan
 	sudo ip link set up $(CAN_IF)
+endif
 
 demo-signals: signals ## Run the sine/square/sawtooth + LED server on CAN_IF (default vcan0)
 	$(SIGNALS) $(CAN_IF)
@@ -177,7 +191,7 @@ deb-rpi: ## Cross-build the .deb for a Raspberry Pi in Docker (RPI_ARCH=arm64|ar
 		$(RPI_IMAGE) packaging/deb-rpi.sh
 
 win: ## Build a self-extracting Windows installer for C:\e200-toolchain (build/win, needs NSIS)
-	CARGO='$(CARGO)' CLIENT_DIR='$(abspath $(CLIENT_DIR))' WIN_DEST='$(abspath $(WIN_DEST))' sh packaging/win.sh
+	CARGO='$(CARGO)' CMAKE='$(CMAKE)' CLIENT_DIR='$(abspath $(CLIENT_DIR))' WIN_DEST='$(abspath $(WIN_DEST))' sh packaging/win.sh
 
 ########################################################################
 # Housekeeping
