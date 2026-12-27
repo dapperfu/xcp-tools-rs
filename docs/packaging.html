@@ -63,10 +63,10 @@ make deb-install</code></pre>
 <section>
   <h2>Windows installer</h2>
 <pre><code>make win</code></pre>
-  <p>Run from an MSYS2 shell with Rust and NSIS, this writes
+  <p>Run from an MSYS2 shell with Rust, NSIS, CMake and GCC, this writes
   <code>build/win/xcp-tools-&lt;tag&gt;_&lt;date&gt;&lt;time&gt;[+dirty]-setup.exe</code>, a self-extracting installer
-  that proposes <code>C:\e200-toolchain</code>. It adds <code>xcp-a2l</code>, <code>xcp-client</code> and
-  <code>xcp-gui</code> to <code>bin</code>, the example sessions to <code>share\xcp-tools</code> and an
+  that proposes <code>C:\e200-toolchain</code>. It adds <code>xcp-a2l</code>, <code>xcp-client</code>,
+  <code>xcp-gui</code> and both demo servers to <code>bin</code>, the example sessions and the demos' A2L files to <code>share\xcp-tools</code> and an
   &ldquo;XCP Tools&rdquo; entry to the Start menu. <code>/S</code> installs silently and
   <code>/D=&lt;folder&gt;</code> changes the folder. Uninstalling leaves the toolchain in place.</p>
 </section>
