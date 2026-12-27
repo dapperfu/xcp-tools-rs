@@ -47,7 +47,7 @@ running.
 | --- | --- |
 | `Client.tcp("127.0.0.1:5555", timeout=1.0)` | XCP on TCP |
 | `Client.udp("127.0.0.1:5555")` | XCP on UDP |
-| `Client.socketcan("can0", tx_id=0x7E0, rx_id=0x7E1, extended=False, pad=True)` | XCP on CAN (Linux) |
+| `Client.socketcan("can0", tx_id=0x7E0, rx_id=0x7E1, extended=False, pad=True)` | XCP on CAN (SocketCAN on Linux, vcan-rs on Windows, or `"can0@host:port"` for a socketcand server) |
 | `Client.serial("/dev/ttyUSB0", baud=115200)` | XCP on SxI |
 
 | Method | Does |
