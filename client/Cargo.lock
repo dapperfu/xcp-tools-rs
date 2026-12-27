@@ -4478,6 +4478,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "xcp-gui"
+version = "0.2.0"
+dependencies = [
+ "eframe",
+ "rfd",
+ "xcp-a2l",
+]
+
+[[package]]
 name = "xcp-proto"
 version = "0.2.0"
 dependencies = [

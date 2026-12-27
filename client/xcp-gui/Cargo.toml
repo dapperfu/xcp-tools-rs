@@ -1,0 +1,9 @@
+[package]
+name = "xcp-gui"
+version = "0.2.0"
+edition = "2024"
+
+[dependencies]
+eframe = "0.38.0"
+rfd = "0.18.0"
+xcp-a2l = { path = "../xcp-a2l" }
