@@ -315,6 +315,9 @@ Options:
                     to add one server connection per file
   --config <file>   load a session file (TOML); see examples/*.toml
   --headless        run the session without a window (needs --config)
+  --stop-on-stdin-close
+                    headless: also stop, finishing the recording, when
+                    standard input closes (for a parent process)
   --transport <t>   simulator | tcp | serial | socketcan
   --target <t>      host:port, serial port, or CAN interface (can0, vcan0)
   --cto-id <id>     CAN id master -> slave (decimal or 0x hex)
@@ -1614,6 +1617,17 @@ fn run_headless(app: &Session, cfg: &config::Config) -> i32 {
     for sig in [signal_hook::consts::SIGINT, signal_hook::consts::SIGTERM] {
         let _ = signal_hook::flag::register(sig, Arc::clone(&quit));
     }
+    // A parent process cannot send Ctrl-C on every platform; closing the pipe
+    // it holds ends the run the same way.
+    if std::env::args().any(|a| a == "--stop-on-stdin-close") {
+        let quit = Arc::clone(&quit);
+        thread::spawn(move || {
+            let _ = std::io::copy(&mut std::io::stdin(), &mut std::io::sink());
+            quit.store(true, Ordering::Relaxed);
+        });
+    }
+    // Windows has no SIGHUP.
+    #[cfg(unix)]
     let _ = signal_hook::flag::register(signal_hook::consts::SIGHUP, Arc::clone(&hup));
     let deadline = Instant::now() + Duration::from_secs(10);
     loop {
@@ -1622,6 +1636,10 @@ fn run_headless(app: &Session, cfg: &config::Config) -> i32 {
         let g = app.shared.lock().unwrap();
         if g.status.starts_with("connected") {
             break;
+        }
+        if quit.load(Ordering::Relaxed) {
+            println!("interrupted before connecting");
+            return 1;
         }
         if Instant::now() >= deadline
             || g.log
