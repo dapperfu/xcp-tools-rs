@@ -56,8 +56,19 @@
 make deb-install</code></pre>
   <p><code>make deb-install</code> runs <code>sudo apt install</code> on the <code>.deb</code>.
   <code>apt</code> also pulls in the desktop libraries <code>xcp-client</code> loads. <code>DEB_PREFIX</code>
-  changes the install prefix. <code>make install</code> copies <code>xcp-a2l</code> and
-  <code>xcp-client</code> to <code>~/.local/bin</code>; <code>make uninstall</code> removes them.</p>
+  changes the install prefix. <code>make install</code> copies <code>xcp-a2l</code>,
+  <code>xcp-client</code> and <code>xcp-gui</code> to <code>~/.local/bin</code>; <code>make uninstall</code> removes them.</p>
+</section>
+
+<section>
+  <h2>Windows installer</h2>
+<pre><code>make win</code></pre>
+  <p>Run from an MSYS2 shell with Rust and NSIS, this writes
+  <code>build/win/xcp-tools-&lt;tag&gt;_&lt;date&gt;&lt;time&gt;[+dirty]-setup.exe</code>, a self-extracting installer
+  that proposes <code>C:\e200-toolchain</code>. It adds <code>xcp-a2l</code>, <code>xcp-client</code> and
+  <code>xcp-gui</code> to <code>bin</code>, the example sessions to <code>share\xcp-tools</code> and an
+  &ldquo;XCP Tools&rdquo; entry to the Start menu. <code>/S</code> installs silently and
+  <code>/D=&lt;folder&gt;</code> changes the folder. Uninstalling leaves the toolchain in place.</p>
 </section>
 
 <section>
