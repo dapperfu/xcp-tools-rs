@@ -22,11 +22,11 @@ void loop()  { XCP_POLL(); XCP_EVENT("10ms"); }
 
 | Folder | Contents |
 | --- | --- |
-| [`server-c/`](server-c), [`server-rust/`](server-rust) | Two demo servers with the same signals, served at once over XCP on CAN (`vcan0`, ids 0x7E0/0x7E1) and XCP on Ethernet (TCP and UDP on 0.0.0.0:5555; one master at a time, a CONNECT takes over), one on the C reference core and one on the Rust one. Measurements `sig_sine`, `sig_square`, `sig_sawtooth`, `counter_u8_value`, `counter_u16_value`; calibrations `<wave>_amplitude` (1), `<wave>_frequency` in Hz (1), `<wave>_phase` lag in degrees (0), and the counters `counter_u8` (+1 every 0.5 s) and `counter_u16` (+1 every 0.05 s), which wrap and can be written to any value. Each writes its A2L to `demo.a2l` in its folder. |
-| [`server-reference/c/`](server-reference/c) | The XCP server (slave) in portable C99, with no heap and no OS required: memory read and write, one calibration page, dynamic DAQ lists with timestamps. Ports for Arduino (serial, UDP), ESP32 (TCP), FreeRTOS, bare metal, POSIX (TCP and UDP) and Linux SocketCAN. It is laid out as an Arduino and PlatformIO library (`library.properties`, `library.json`), with examples in `server-reference/c/examples` and host tests in `server-reference/c/tests`. |
+| [`server-c/`](server-c), [`server-rust/`](server-rust) | Two demo servers with the same signals, served at once over XCP on CAN (`vcan0`, ids 0x7E0/0x7E1; Linux SocketCAN, or vcan-rs on Windows) and XCP on Ethernet (TCP and UDP on 0.0.0.0:5555; one master at a time, a CONNECT takes over), one on the C reference core and one on the Rust one. Measurements `sig_sine`, `sig_square`, `sig_sawtooth`, `counter_u8_value`, `counter_u16_value`; calibrations `<wave>_amplitude` (1), `<wave>_frequency` in Hz (1), `<wave>_phase` lag in degrees (0), and the counters `counter_u8` (+1 every 0.5 s) and `counter_u16` (+1 every 0.05 s), which wrap and can be written to any value. Each writes its A2L to `demo.a2l` in its folder. |
+| [`server-reference/c/`](server-reference/c) | The XCP server (slave) in portable C99, with no heap and no OS required: memory read and write, one calibration page, dynamic DAQ lists with timestamps. Ports for Arduino (serial, UDP), ESP32 (TCP), FreeRTOS, bare metal, POSIX (TCP and UDP), Linux SocketCAN, and socketcand on Linux and Windows. It is laid out as an Arduino and PlatformIO library (`library.properties`, `library.json`), with examples in `server-reference/c/examples` and host tests in `server-reference/c/tests`. |
 | [`server-reference/c/CONTRACT.md`](server-reference/c/CONTRACT.md) | The wire contract between server and client: framing per transport, the commands and their answers, DAQ packet layout, the annotation macros. |
-| [`server-reference/rust/`](server-reference/rust) | The same server in Rust (`no_std`, no heap): crates `xcp-server`, `xcp-wire` and `xcp-server-macros`, with `#[measurement]` and `#[calibration]` in place of the C macros, and transports for `embedded-can`, `embedded-io`, TCP, UDP and SocketCAN. It is tested against the C core. See its [README](server-reference/rust/README.md). |
-| [`client/xcp-proto`](client/xcp-proto) | Rust library: the XCP master over TCP, serial and SocketCAN, DAQ decoding, and a mock server for tests. Its packets are those of `server-reference/rust/xcp-wire`, the crate the Rust server uses. |
+| [`server-reference/rust/`](server-reference/rust) | The same server in Rust (`no_std`, no heap): crates `xcp-server`, `xcp-wire`, `xcp-host` and `xcp-server-macros`, with `#[measurement]` and `#[calibration]` in place of the C macros, and transports for `embedded-can`, `embedded-io`, TCP, UDP, SocketCAN and socketcand. It is tested against the C core. See its [README](server-reference/rust/README.md). |
+| [`client/xcp-proto`](client/xcp-proto) | Rust library: the XCP master over TCP, serial, SocketCAN and socketcand, DAQ decoding, and a mock server for tests. Its packets are those of `server-reference/rust/xcp-wire`, the crate the Rust server uses. |
 | [`client/xcp-a2l`](client/xcp-a2l) | Rust library and command line tool that writes the A2L file of a firmware build from its ELF file (DWARF types, the `xcp_symbols` section), linker map and `nm` listing. Also reads the A2L subset the client needs. |
 | [`client/xcp-client`](client/xcp-client) | Rust desktop application (egui): connect, list and plot measurements, edit calibrations, set up DAQ, and a command log. |
 | [`client/xcp-gui`](client/xcp-gui) | Rust desktop application (egui): a front end that runs `xcp-a2l`, `xcp-client` and the demo servers from forms and shows their output. |
@@ -56,7 +56,7 @@ lists them. It needs CMake and a C compiler for the server (Linux) and Rust
 | `make uninstall` | remove `xcp-a2l`, `xcp-client` and `xcp-gui` from `~/.local/bin` |
 | `make deb` | `.deb` of the host tools and the two demo servers, named `{proj}-{tag}_{date}{time}[+dirty].deb`, installed under `/opt/xcp-tools` with each program on `PATH` |
 | `make deb-install` | build that `.deb` and install it with `sudo apt install` |
-| `make win` | on Windows: a self-extracting installer of the host tools for `C:\e200-toolchain`, in `build/win` |
+| `make win` | on Windows: a self-extracting installer of the host tools and demo servers for `C:\e200-toolchain`, in `build/win` |
 | `make fmt`, `make lint` | format the Rust code, run clippy |
 | `make check` | format check, clippy and all tests |
 | `make clean` | remove `server-reference/c/build`, `server-reference/rust/target`, `client/target`, the `.deb` and the Windows installer |
@@ -76,17 +76,47 @@ make deb-install
 
 `apt` also installs the desktop libraries `xcp-client` loads.
 
-### Windows
+### CAN on Windows
 
-`make win` builds `xcp-a2l`, `xcp-client` and `xcp-gui` and packs them into
+The demo servers and the client reach CAN through
+the vcan-rs project, whose `vcan-gateway` offers each of its interfaces with the
+socketcand protocol. `vcan0` must be started there and the gateway must run
+(the vcan-rs window starts both). Then, from an MSYS2 shell with CMake and GCC:
+
+```bash
+make run-demo-rust
+```
+
+```bash
+make run-client-rust
+```
+
+`make run-demo-c` and `make run-client-c` are the same for the C server. A CAN
+interface is named in one of these ways, on the command line, in a session file
+and in the windows:
+
+| Name | Interface |
+| --- | --- |
+| `vcan0` | On Linux that SocketCAN interface, on Windows that interface of vcan-rs on this computer (127.0.0.1:29537) |
+| `vcan0@vcan-rs (can://127.0.0.1:29537)` | What **Copy socketcand** in vcan-rs copies |
+| `can0@host:29536` | An interface of any socketcand server, also from Linux. Without a port, 29537 is used |
+
+A server ends with an error when the gateway stops.
+
+### Windows installer
+
+`make win` builds `xcp-a2l`, `xcp-client`, `xcp-gui` and the two demo servers
+and packs them into
 `build/win/xcp-tools-<tag>_<date><time>[+dirty]-setup.exe`. Run it from an
-MSYS2 shell with Rust and NSIS (`pacman -S mingw-w64-ucrt-x86_64-nsis`).
+MSYS2 shell with Rust, NSIS, CMake and GCC
+(`pacman -S mingw-w64-ucrt-x86_64-{nsis,cmake,ninja,gcc}`).
 
 The installer proposes `C:\e200-toolchain`, adds the programs to its `bin`
 folder and an "XCP Tools" entry to the Start menu, and needs no administrator
 rights. `/S` installs silently and `/D=<folder>` changes the folder.
 Uninstalling removes only those files, never the toolchain. `PATH` is not
-changed. The demo servers need Linux SocketCAN and are not included.
+changed. The demo servers' A2L files and client sessions are in
+`share\xcp-tools`.
 
 ### A2L files
 
