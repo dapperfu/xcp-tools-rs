@@ -319,7 +319,9 @@ Options:
                     headless: also stop, finishing the recording, when
                     standard input closes (for a parent process)
   --transport <t>   simulator | tcp | serial | socketcan
-  --target <t>      host:port, serial port, or CAN interface (can0, vcan0)
+  --target <t>      host:port, serial port, or CAN interface: can0, vcan0 (SocketCAN
+                    on Linux, vcan-rs on Windows), or vcan0@host:port for a
+                    socketcand server
   --cto-id <id>     CAN id master -> slave (decimal or 0x hex)
   --dto-id <id>     CAN id slave -> master
   --extended        29-bit CAN identifiers
@@ -1406,6 +1408,8 @@ fn default_target(kind: &str) -> &'static str {
     match kind {
         "TCP" | "Simulator" => "127.0.0.1:5555",
         "Serial" => "/dev/ttyUSB0",
+        // On Windows can0 of vcan-rs is a real bus; start on the virtual one.
+        "SocketCAN" if cfg!(windows) => "vcan0",
         "SocketCAN" => "can0",
         _ => "",
     }
