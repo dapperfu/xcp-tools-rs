@@ -1,4 +1,5 @@
-/* XCP demo server on Linux SocketCAN (default vcan0), C edition.
+/* XCP demo server on CAN (default vcan0), C edition: Linux SocketCAN, or a
+ * socketcand server such as vcan-rs on Windows.
  * Feature parity with server-rust/src/main.rs.
  *
  * Measurements (event "10ms"): sig_sine, sig_square, sig_sawtooth
@@ -10,8 +11,8 @@
  * counter_u8 increments every 0.5 s, counter_u16 every 0.05 s; both wrap,
  * and a master may write any start value.
  *
- * Transports, both at once (transport.c): SocketCAN (CAN id 0x7E0 for
- * commands, 0x7E1 for responses) and XCP on Ethernet, TCP and UDP on
+ * Transports, both at once (transport.c): CAN (id 0x7E0 for commands,
+ * 0x7E1 for responses) and XCP on Ethernet, TCP and UDP on
  * 0.0.0.0:5555. One master at a time: a CONNECT takes the session over.
  */
 #define _POSIX_C_SOURCE 200809L
@@ -79,7 +80,8 @@ int main(int argc, char **argv)
         if (strcmp(argv[i], "-h") == 0 || strcmp(argv[i], "--help") == 0) {
             printf("Usage: %s [ifname] [cmd_id] [res_id]\n\n"
                    "Arguments:\n"
-                   "  ifname       SocketCAN interface (default: vcan0)\n"
+                   "  ifname       CAN interface: SocketCAN on Linux, vcan-rs on Windows, or\n"
+                   "               vcan0@host:port for a socketcand server (default: vcan0)\n"
                    "  cmd_id       CAN id of master commands (default: 0x7E0, hex with 0x)\n"
                    "  res_id       CAN id of server responses (default: 0x7E1, hex with 0x)\n\n"
                    "Options:\n"
@@ -106,10 +108,10 @@ int main(int argc, char **argv)
     case 0:
         break;
     case -1:
-        perror(ifname);
+        fprintf(stderr, "%s: %s\n", ifname, demo_transport_error());
         return 1;
     default:
-        perror("XCP on Ethernet");
+        fprintf(stderr, "XCP on Ethernet, port %u: %s\n", DEMO_XCP_PORT, demo_transport_error());
         return 1;
     }
     xcp_set_events(events, 1);
@@ -120,7 +122,10 @@ int main(int argc, char **argv)
     for (;;) {
         int64_t wait = next - now_us();
         if (wait > 0) {
-            demo_transport_poll((int)((wait + 999) / 1000));
+            if (demo_transport_poll((int)((wait + 999) / 1000)) < 0) {
+                fprintf(stderr, "%s: %s\n", ifname, demo_transport_error());
+                return 1;
+            }
             continue;
         }
         next += 10000;

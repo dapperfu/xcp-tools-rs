@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.13)
 project(xcp_demo_c C)
 
-# XCP demo server in C on SocketCAN, built on the reference C core.
+# XCP demo server in C on CAN, built on the reference C core.
 set(CMAKE_C_STANDARD 99)
 if(NOT CMAKE_BUILD_TYPE)
   set(CMAKE_BUILD_TYPE RelWithDebInfo)
@@ -12,12 +12,18 @@ set(XCP_REF ${CMAKE_SOURCE_DIR}/../server-reference/c/src)
 # Non-PIE so addresses fit XCP's 32 bits and match the ELF; -g keeps DWARF
 # for xcp-a2l.
 add_executable(xcp_demo_c demo.c transport.c
-  ${XCP_REF}/xcp_core.c ${XCP_REF}/xcp_symbols.c)
+  ${XCP_REF}/xcp_core.c ${XCP_REF}/xcp_symbols.c ${XCP_REF}/xcp_socketcand.c)
 target_include_directories(xcp_demo_c PRIVATE ${XCP_REF})
-target_compile_definitions(xcp_demo_c PRIVATE XCP_MAX_CTO=8 XCP_MAX_DTO=8)
+target_compile_definitions(xcp_demo_c PRIVATE XCP_MAX_CTO=8 XCP_MAX_DTO=8 XCP_ENABLE_TIMESTAMP=1)
 target_compile_options(xcp_demo_c PRIVATE -g -fno-pie -fdata-sections -Wall -Wextra)
 target_link_options(xcp_demo_c PRIVATE -no-pie -Wl,-Map,${CMAKE_BINARY_DIR}/xcp_demo_c.map)
 target_link_libraries(xcp_demo_c PRIVATE m)
+if(MINGW)
+  # Fixed addresses below 4 GiB, as above; -static for a program without DLLs.
+  target_link_options(xcp_demo_c PRIVATE -static
+    -Wl,--image-base,0x400000,--disable-dynamicbase,--disable-high-entropy-va)
+  target_link_libraries(xcp_demo_c PRIVATE ws2_32 winmm)
+endif()
 
 enable_testing()
 add_executable(test_waves test_waves.c)

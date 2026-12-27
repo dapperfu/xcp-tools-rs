@@ -1,36 +1,41 @@
-/* transport.c - SocketCAN plus XCP on Ethernet (TCP and UDP) for one XCP
- * core. The reference core has one send hook, so this file owns every
- * socket and routes the core's packets to the transport holding the
- * session. A CONNECT on any transport takes the session over; commands
- * from the other transports are ignored until they CONNECT.
+/* transport.c - CAN plus XCP on Ethernet (TCP and UDP) for one XCP core. CAN
+ * is Linux SocketCAN, or a socketcand server such as vcan-rs on Windows. The
+ * reference core has one send hook, so this file owns every socket and routes
+ * the core's packets to the transport holding the session. A CONNECT on any
+ * transport takes the session over; commands from the other transports are
+ * ignored until they CONNECT.
  * Mirrors the Via wrapper in server-rust/src/main.rs.
  */
 #define _DEFAULT_SOURCE
 #include <errno.h>
-#include <fcntl.h>
-#include <poll.h>
+#include <stdio.h>
 #include <string.h>
-#include <unistd.h>
-#include <arpa/inet.h>
-#include <net/if.h>
-#include <netinet/in.h>
-#include <netinet/tcp.h>
-#include <sys/ioctl.h>
-#include <sys/socket.h>
-#include <linux/can.h>
-#include <linux/can/raw.h>
 
 #include "xcp.h"
+#include "xcp_socketcand.h"
 #include "transport.h"
 
-#ifndef MSG_NOSIGNAL
-#  define MSG_NOSIGNAL 0
+#ifdef _WIN32
+#include <windows.h>
+#include <timeapi.h>
+#endif
+#ifdef __linux__
+#include <net/if.h>
+#include <sys/ioctl.h>
+#include <linux/can.h>
+#include <linux/can/raw.h>
 #endif
 
 enum link { LINK_NONE, LINK_CAN, LINK_TCP, LINK_UDP };
 
-static int can_fd = -1, udp_fd = -1, lst_fd = -1, tcp_fd = -1;
-static uint32_t can_res_id;
+#ifdef __linux__
+static int can_fd = -1;
+#endif
+static xcp_scd_t scd = { XCP_NO_SOCK, 0, { 0 } };
+static int can_is_scd;
+static xcp_sock_t udp_fd = XCP_NO_SOCK, lst_fd = XCP_NO_SOCK, tcp_fd = XCP_NO_SOCK;
+static uint32_t can_cmd_id, can_res_id;
+static char error_text[256];
 static enum link owner = LINK_NONE;
 static struct sockaddr_in udp_peer;
 static uint16_t tx_ctr;
@@ -42,8 +47,34 @@ static struct {
 } tcp_rx;
 static enum link rx_link;  /* transport of the command being handled */
 
+const char *demo_transport_error(void)
+{
+    return error_text;
+}
+
+static int system_error(void)
+{
+#ifdef _WIN32
+    FormatMessageA(FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS, NULL,
+                   (DWORD)WSAGetLastError(), 0, error_text, sizeof error_text, NULL);
+    error_text[strcspn(error_text, "\r\n")] = '\0';
+#else
+    snprintf(error_text, sizeof error_text, "%s", strerror(errno));
+#endif
+    return -1;
+}
+
+static int scd_error(void)
+{
+    snprintf(error_text, sizeof error_text, "%s", xcp_scd_error());
+    return -1;
+}
+
 static int send_can(const uint8_t *pkt, uint16_t len)
 {
+    if (can_is_scd)
+        return xcp_scd_send(&scd, can_res_id, pkt, len);
+#ifdef __linux__
     struct can_frame fr;
     if (len > 8)
         len = 8;
@@ -52,18 +83,21 @@ static int send_can(const uint8_t *pkt, uint16_t len)
     fr.can_dlc = (uint8_t)len;
     memcpy(fr.data, pkt, len);
     return write(can_fd, &fr, sizeof fr) == (ssize_t)sizeof fr ? 0 : -1;
+#else
+    return -1;
+#endif
 }
 
 static int send_tcp(const uint8_t *f, size_t n)
 {
     while (n) {
-        ssize_t w = send(tcp_fd, f, n, MSG_NOSIGNAL);
+        int w = (int)send(tcp_fd, (const char *)f, (int)n, MSG_NOSIGNAL);
         if (w < 0) {
-            if (errno == EINTR)
+            if (xcp_sock_interrupted())
                 continue;
-            if (errno == EAGAIN || errno == EWOULDBLOCK) {
+            if (xcp_sock_again()) {
                 struct pollfd p = { tcp_fd, POLLOUT, 0 };
-                if (poll(&p, 1, 100) <= 0)
+                if (xcp_sock_poll(&p, 1, 100) <= 0)
                     return -1;          /* master not reading: drop */
                 continue;
             }
@@ -84,13 +118,13 @@ static int mux_send(void *ctx, uint8_t *pkt, uint16_t len)
     case LINK_CAN:
         return send_can(pkt, len);
     case LINK_TCP:
-        if (tcp_fd < 0)
+        if (tcp_fd == XCP_NO_SOCK)
             return -1;
         f = xcp_frame(pkt, len, &tx_ctr);
         return send_tcp(f, (size_t)len + XCP_TL_HEADROOM);
     case LINK_UDP:
         f = xcp_frame(pkt, len, &tx_ctr);
-        return sendto(udp_fd, f, (size_t)len + XCP_TL_HEADROOM, 0,
+        return sendto(udp_fd, (const char *)f, len + XCP_TL_HEADROOM, 0,
                       (struct sockaddr *)&udp_peer, sizeof udp_peer) < 0 ? -1 : 0;
     default:
         return -1;
@@ -142,15 +176,16 @@ static void demo_tcp_feed(const uint8_t *data, size_t n)
 
 static void tcp_drop(void)
 {
-    if (tcp_fd >= 0)
-        close(tcp_fd);
-    tcp_fd = -1;
+    if (tcp_fd != XCP_NO_SOCK)
+        xcp_sock_close(tcp_fd);
+    tcp_fd = XCP_NO_SOCK;
     if (owner == LINK_TCP) {
         owner = LINK_NONE;
         xcp_disconnect();
     }
 }
 
+#ifdef __linux__
 static int can_open(const char *ifname, uint32_t cmd_id)
 {
     struct ifreq ifr;
@@ -176,21 +211,25 @@ fail:
     close(fd);
     return -1;
 }
+#endif
 
 static int eth_open(uint16_t port)
 {
     struct sockaddr_in a;
-    int one = 1;
     memset(&a, 0, sizeof a);
     a.sin_family = AF_INET;
     a.sin_addr.s_addr = htonl(INADDR_ANY);
     a.sin_port = htons(port);
     udp_fd = socket(AF_INET, SOCK_DGRAM, 0);
     lst_fd = socket(AF_INET, SOCK_STREAM, 0);
-    if (udp_fd < 0 || lst_fd < 0)
+    if (udp_fd == XCP_NO_SOCK || lst_fd == XCP_NO_SOCK)
         return -1;
+#ifndef _WIN32
+    /* On Windows this would let two servers share the port. */
+    int one = 1;
     setsockopt(udp_fd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);
     setsockopt(lst_fd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);
+#endif
     if (bind(udp_fd, (struct sockaddr *)&a, sizeof a) < 0)
         return -1;
     if (bind(lst_fd, (struct sockaddr *)&a, sizeof a) < 0 || listen(lst_fd, 1) < 0)
@@ -200,15 +239,37 @@ static int eth_open(uint16_t port)
 
 int demo_transport_init(const char *ifname, uint32_t cmd_id, uint32_t res_id, uint16_t port)
 {
-    can_fd = can_open(ifname, cmd_id);
-    if (can_fd < 0)
-        return -1;
+#ifdef _WIN32
+    /* Waits are rounded up to the timer period, 15.6 ms by default, which is
+     * longer than the 10 ms raster. */
+    timeBeginPeriod(1);
+#endif
+#ifdef __linux__
+    can_is_scd = strchr(ifname, '@') != NULL;
+    if (!can_is_scd) {
+        can_fd = can_open(ifname, cmd_id);
+        if (can_fd < 0)
+            return system_error();
+    }
+#else
+    can_is_scd = 1;
+#endif
+    if (can_is_scd && xcp_scd_open(&scd, ifname) < 0)
+        return scd_error();
+    can_cmd_id = cmd_id;
     can_res_id = res_id;
-    if (eth_open(port) < 0)
+    if (eth_open(port) < 0) {
+        system_error();
         return -2;
+    }
     memset(&tcp_rx, 0, sizeof tcp_rx);
     xcp_init(mux_send, 0);
     return 0;
+}
+
+static int same_peer(const struct sockaddr_in *a, const struct sockaddr_in *b)
+{
+    return a->sin_addr.s_addr == b->sin_addr.s_addr && a->sin_port == b->sin_port;
 }
 
 static void poll_udp(void)
@@ -216,15 +277,15 @@ static void poll_udp(void)
     uint8_t buf[XCP_MAX_CTO + XCP_TL_HEADROOM + 64];
     struct sockaddr_in from;
     socklen_t fl = sizeof from;
-    ssize_t r = recvfrom(udp_fd, buf, sizeof buf, 0, (struct sockaddr *)&from, &fl);
-    ssize_t off = 0;
+    int r = (int)recvfrom(udp_fd, (char *)buf, sizeof buf, 0, (struct sockaddr *)&from, &fl);
+    int off = 0;
     while (r - off >= XCP_TL_HEADROOM) {
         uint16_t len = (uint16_t)(buf[off] | (buf[off + 1] << 8));
         const uint8_t *pkt = buf + off + XCP_TL_HEADROOM;
         if (len == 0 || len > XCP_MAX_CTO || off + XCP_TL_HEADROOM + len > r)
             break;
         /* Only CONNECT may move the session to a new UDP peer. */
-        if (owner == LINK_UDP && memcmp(&from, &udp_peer, sizeof from) != 0 && pkt[0] != 0xFF)
+        if (owner == LINK_UDP && !same_peer(&from, &udp_peer) && pkt[0] != 0xFF)
             break;
         if (pkt[0] == 0xFF)
             udp_peer = from;
@@ -234,53 +295,90 @@ static void poll_udp(void)
     }
 }
 
+/* Commands received from the socketcand server. */
+static int scd_commands(void)
+{
+    uint8_t data[8];
+    int n, count = 0;
+    while ((n = xcp_scd_frame(&scd, can_cmd_id, data)) > 0) {
+        rx_link = LINK_CAN;
+        dispatch(data, (uint16_t)n);
+        count++;
+    }
+    return count;
+}
+
+static int poll_can(void)
+{
+    if (can_is_scd) {
+        if (xcp_scd_fill(&scd) < 0)
+            return scd_error();
+        scd_commands();
+        return 0;
+    }
+#ifdef __linux__
+    struct can_frame fr;
+    ssize_t r = read(can_fd, &fr, sizeof fr);
+    if (r >= (ssize_t)CAN_MTU && fr.can_dlc > 0) {
+        rx_link = LINK_CAN;
+        dispatch(fr.data, fr.can_dlc);
+    }
+#endif
+    return 0;
+}
+
 int demo_transport_poll(int timeout_ms)
 {
     struct pollfd p[4];
     int n = 3, rc;
 
-    p[0].fd = can_fd; p[1].fd = udp_fd; p[2].fd = lst_fd;
+    if (can_is_scd) {
+        if (scd.fd == XCP_NO_SOCK)
+            return scd_error();         /* lost while sending */
+        if (scd_commands())             /* came with the opening answers */
+            timeout_ms = 0;
+        p[0].fd = scd.fd;
+    }
+#ifdef __linux__
+    else
+        p[0].fd = can_fd;
+#endif
+    p[1].fd = udp_fd; p[2].fd = lst_fd;
     p[3].fd = tcp_fd;
-    if (tcp_fd >= 0)
+    if (tcp_fd != XCP_NO_SOCK)
         n = 4;
     for (int i = 0; i < 4; i++) {
         p[i].events = POLLIN;
         p[i].revents = 0;
     }
-    rc = poll(p, (nfds_t)n, timeout_ms);
+    rc = xcp_sock_poll(p, n, timeout_ms);
     if (rc < 0)
-        return errno == EINTR ? 0 : -1;
+        return xcp_sock_interrupted() ? 0 : system_error();
     if (rc == 0)
         return 0;
 
-    if (p[0].revents & POLLIN) {
-        struct can_frame fr;
-        ssize_t r = read(can_fd, &fr, sizeof fr);
-        if (r >= (ssize_t)CAN_MTU && fr.can_dlc > 0) {
-            rx_link = LINK_CAN;
-            dispatch(fr.data, fr.can_dlc);
-        }
-    }
+    if ((p[0].revents & (POLLIN | POLLHUP | POLLERR)) && poll_can() < 0)
+        return -1;
     if (p[1].revents & POLLIN)
         poll_udp();
     if (p[2].revents & POLLIN) {
-        int fd = accept(lst_fd, 0, 0);
-        if (fd >= 0) {
+        xcp_sock_t fd = accept(lst_fd, 0, 0);
+        if (fd != XCP_NO_SOCK) {
             int one = 1;
             tcp_drop();                 /* newest master wins */
             tcp_fd = fd;
-            fcntl(fd, F_SETFL, fcntl(fd, F_GETFL, 0) | O_NONBLOCK);
-            setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof one);
+            xcp_sock_nonblock(fd);
+            setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, (const char *)&one, sizeof one);
             memset(&tcp_rx, 0, sizeof tcp_rx);
         }
     }
     if (n == 4 && (p[3].revents & (POLLIN | POLLHUP | POLLERR))) {
         uint8_t buf[512];
-        ssize_t r = recv(tcp_fd, buf, sizeof buf, 0);
+        int r = (int)recv(tcp_fd, (char *)buf, sizeof buf, 0);
         if (r > 0) {
             rx_link = LINK_TCP;
             demo_tcp_feed(buf, (size_t)r);
-        } else if (r == 0 || (errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR)) {
+        } else if (r == 0 || (!xcp_sock_again() && !xcp_sock_interrupted())) {
             tcp_drop();
         }
     }
