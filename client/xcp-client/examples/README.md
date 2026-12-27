@@ -8,7 +8,7 @@ optional; paths are relative to the TOML file.
 |---|---|---|
 | `headless` | `false` | No window: print the log, exit when `[stop]` fires. Needs `connect = true`. |
 | `[connection] transport` | Simulator | `simulator`, `tcp`, `serial`, `socketcan` |
-| `[connection] target` | per transport | `host:port`, `/dev/ttyUSB0`, `can0` |
+| `[connection] target` | per transport | `host:port`, `/dev/ttyUSB0`, `can0` (vcan-rs on Windows), `can0@host:port` (socketcand) |
 | `[connection] a2l` | built-in demo | A2L, MAP or SYM file |
 | `[connection] connect` | `false` | Connect at startup |
 | `[measure] signals` | `["*"]` | Measurement names to sample; `"*"` = all |
