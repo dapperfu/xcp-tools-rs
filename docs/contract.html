@@ -42,7 +42,7 @@
     <tr><th>Transport</th><th>Frame</th><th>Notes</th></tr>
     <tr><td>Ethernet (TCP, UDP)</td><td><code>LEN u16 LE | CTR u16 LE | packet</code></td><td>Default port 5555; CTR counts every frame the server sends</td></tr>
     <tr><td>SxI (serial)</td><td>same as Ethernet, no checksum</td><td>115200 8N1 in the examples; a partial frame is dropped after 100 ms of silence</td></tr>
-    <tr><td>CAN (SocketCAN)</td><td>one packet per classic CAN frame</td><td>CTO = DTO = 8; command id 0x7E0, response and DAQ 0x7E1, 11-bit</td></tr>
+    <tr><td>CAN (SocketCAN, socketcand)</td><td>one packet per classic CAN frame</td><td>CTO = DTO = 8; command id 0x7E0, response and DAQ 0x7E1, 11-bit</td></tr>
   </table>
   <p>Fields inside packets use the server's byte order, which CONNECT reports. Byte address granularity,
   standard communication model only.</p>
