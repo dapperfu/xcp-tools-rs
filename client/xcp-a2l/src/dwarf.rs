@@ -130,7 +130,13 @@ pub fn read_elf(path: &Path, all: bool) -> Result<ElfInfo, String> {
             found.size = rec.size;
         }
         found.annotation = Some((rec.kind == 2, rec.event.clone()));
+        if found.ty.is_none() {
+            found.ty = tagged_type(rec.type_tag, rec.size);
+        }
     }
+    let typed = vars
+        .values()
+        .all(|v| v.annotation.is_none() || v.ty.is_some());
 
     for (address, found) in vars {
         let (is_cal, event) = match &found.annotation {
@@ -194,7 +200,7 @@ pub fn read_elf(path: &Path, all: bool) -> Result<ElfInfo, String> {
             leaves,
         });
     }
-    if !has_dwarf {
+    if !has_dwarf && !(info.annotated && typed) {
         info.warnings.push(
             "ELF has no DWARF (.debug_info): types are guessed from symbol sizes; compile with -g"
                 .into(),
@@ -223,6 +229,37 @@ fn strip_local_suffix(name: &str) -> &str {
         }
         _ => name,
     }
+}
+
+/// The type a record names, for an image without DWARF: a scalar, or an array
+/// when the variable is larger.
+fn tagged_type(tag: u8, size: u64) -> Option<Ty> {
+    let (datatype, width) = match tag {
+        1 => ("UBYTE", 1),
+        2 => ("SBYTE", 1),
+        3 => ("UWORD", 2),
+        4 => ("SWORD", 2),
+        5 => ("ULONG", 4),
+        6 => ("SLONG", 4),
+        7 => ("A_UINT64", 8),
+        8 => ("A_INT64", 8),
+        9 => ("FLOAT32_IEEE", 4),
+        10 => ("FLOAT64_IEEE", 8),
+        _ => return None,
+    };
+    let scalar = Ty::Scalar {
+        datatype: datatype.into(),
+        size: width,
+        is_bool: false,
+    };
+    Some(if size == width {
+        scalar
+    } else {
+        Ty::Array {
+            elem: Box::new(scalar),
+            dims: vec![size / width],
+        }
+    })
 }
 
 fn guess_type(size: u64) -> Ty {
@@ -317,7 +354,7 @@ fn data_ranges(file: &object::File) -> Vec<DataRange> {
     const SHF_TLS: u64 = 0x400;
     let mut out = Vec::new();
     for section in file.sections() {
-        if section.size() == 0 || section.name() == Ok("xcp_symbols") {
+        if section.size() == 0 || section.name().is_ok_and(is_record_section) {
             continue;
         }
         let read_only = match section.flags() {
@@ -347,17 +384,27 @@ fn data_ranges(file: &object::File) -> Vec<DataRange> {
 
 // ---- XCP_MEAS / XCP_CAL records ---------------------------------------------
 
+/// The MSVC linker keeps only 8 characters of a section's name.
+fn is_record_section(name: &str) -> bool {
+    matches!(name, "xcp_symbols" | "xcp_symb")
+}
+
 struct Record {
     name: String,
     event: String,
     kind: u8,
+    /// `Scalar::TYPE_TAG` of the Rust server; 0 from the C macros.
+    type_tag: u8,
     size: u64,
     address: u64,
 }
 
 /// `xcp_symbol_t { const char *name, *event; uint8_t kind, type_tag; uint16_t size; const void *addr; }`
 fn annotation_records(file: &object::File, target: &Target) -> Vec<Record> {
-    let Some(section) = file.section_by_name("xcp_symbols") else {
+    let Some(section) = file
+        .sections()
+        .find(|s| s.name().is_ok_and(is_record_section))
+    else {
         return Vec::new();
     };
     let Ok(data) = section.uncompressed_data() else {
@@ -381,6 +428,7 @@ fn annotation_records(file: &object::File, target: &Target) -> Vec<Record> {
             name,
             event,
             kind: rec[ptr * 2],
+            type_tag: rec[ptr * 2 + 1],
             size: target.uint(&rec[ptr * 2 + 2..ptr * 2 + 4]),
             address: target.uint(&rec[addr_off..stride]),
         });
@@ -1091,4 +1139,22 @@ fn sanitize(name: &str) -> String {
             }
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn record_tags_give_types() {
+        assert!(matches!(
+            tagged_type(9, 4),
+            Some(Ty::Scalar { datatype, .. }) if datatype == "FLOAT32_IEEE"
+        ));
+        assert!(matches!(
+            tagged_type(3, 6),
+            Some(Ty::Array { dims, .. }) if dims == [3]
+        ));
+        assert!(tagged_type(0, 4).is_none());
+    }
 }

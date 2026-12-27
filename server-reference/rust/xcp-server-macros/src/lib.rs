@@ -69,6 +69,7 @@ fn expand(item: ItemStatic, event: Option<Expr>) -> TokenStream {
                 #c_name,
                 #event,
                 ::xcp_server::Kind::#kind,
+                <#ty as ::xcp_server::Scalar>::TYPE_TAG,
                 ::core::mem::size_of::<#ty>(),
                 (&raw const #ident).cast(),
             );

@@ -10,15 +10,35 @@ use core::ffi::{CStr, c_char};
 /// # Safety
 ///
 /// The type must have no padding and no invalid bit patterns.
-pub unsafe trait Scalar: Copy + 'static {}
+pub unsafe trait Scalar: Copy + 'static {
+    /// The type of the value, or of an array's elements, in the variable's
+    /// [`Symbol`]: `xcp-a2l` uses it for images without DWARF, such as those
+    /// of the MSVC toolchain. 0 is unknown.
+    const TYPE_TAG: u8 = 0;
+}
 
 macro_rules! scalar {
-    ($($t:ty),*) => { $(unsafe impl Scalar for $t {})* };
+    ($($t:ty = $tag:literal),*) => {
+        $(unsafe impl Scalar for $t { const TYPE_TAG: u8 = $tag; })*
+    };
 }
-scalar!(u8, u16, u32, u64, i8, i16, i32, i64, f32, f64);
+scalar!(
+    u8 = 1,
+    i8 = 2,
+    u16 = 3,
+    i16 = 4,
+    u32 = 5,
+    i32 = 6,
+    u64 = 7,
+    i64 = 8,
+    f32 = 9,
+    f64 = 10
+);
 
 // SAFETY: an array of such values has no padding either.
-unsafe impl<T: Scalar, const N: usize> Scalar for [T; N] {}
+unsafe impl<T: Scalar, const N: usize> Scalar for [T; N] {
+    const TYPE_TAG: u8 = T::TYPE_TAG;
+}
 
 /// A measurement or calibration variable, made by
 /// [`#[measurement]`](crate::measurement) and
@@ -112,6 +132,7 @@ impl Symbol {
         name: &'static CStr,
         event: &'static CStr,
         kind: Kind,
+        type_tag: u8,
         size: usize,
         addr: *const (),
     ) -> Self {
@@ -123,7 +144,7 @@ impl Symbol {
             name: name.as_ptr(),
             event: event.as_ptr(),
             kind: kind as u8,
-            type_tag: 0,
+            type_tag,
             size: size as u16,
             addr,
         }
