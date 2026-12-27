@@ -52,18 +52,17 @@ impl Tool {
             }
             Tool::Client => "Connect to an ECU, plot measurements and edit calibrations.",
             Tool::DemoC | Tool::DemoRust => {
-                "A demo ECU on SocketCAN and on TCP and UDP port 5555. Linux only."
+                "A demo ECU on CAN and on TCP and UDP port 5555. On Windows, CAN goes \
+                 through the vcan-rs gateway, which must be running."
             }
         }
     }
 
     fn missing(self) -> String {
-        let program = self.program();
-        if cfg!(not(target_os = "linux")) && matches!(self, Tool::DemoC | Tool::DemoRust) {
-            format!("{program} needs Linux SocketCAN and is not available on this system.")
-        } else {
-            format!("{program} was not found beside xcp-gui or on PATH.")
-        }
+        format!(
+            "{} was not found beside xcp-gui or on PATH.",
+            self.program()
+        )
     }
 }
 

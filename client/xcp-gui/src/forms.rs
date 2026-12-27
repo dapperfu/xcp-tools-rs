@@ -82,7 +82,7 @@ pub const TRANSPORTS: [(&str, &str); 5] = [
     ("simulator", "Simulator"),
     ("tcp", "TCP"),
     ("serial", "Serial"),
-    ("socketcan", "SocketCAN (Linux)"),
+    ("socketcan", "CAN (SocketCAN, vcan-rs)"),
 ];
 
 #[derive(Default)]
