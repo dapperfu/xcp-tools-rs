@@ -70,7 +70,7 @@ let mut xcp: Server&lt;_, _, 8, 8, 4, 16, 64&gt; =
     <tr><td><code>embedded-can</code></td><td>XCP on CAN with an <code>embedded-can</code> driver</td></tr>
     <tr><td><code>embedded-io</code></td><td>XCP on SxI with an <code>embedded-io</code> reader and writer</td></tr>
     <tr><td><code>critical-section</code></td><td><code>Shared&lt;T&gt;</code>: one server used from the main loop and from interrupts</td></tr>
-    <tr><td><code>std</code></td><td>Hosts: TCP and UDP, Linux SocketCAN, a monotonic clock, the task service</td></tr>
+    <tr><td><code>std</code></td><td>Hosts: TCP and UDP, CAN with Linux SocketCAN or socketcand (vcan-rs on Windows), a monotonic clock, the task service</td></tr>
   </table>
 </section>
 
