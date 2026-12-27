@@ -1,4 +1,5 @@
-//! Linux SocketCAN driver for XCP on CAN.
+//! CAN interfaces of the PC for XCP on CAN: Linux SocketCAN, or a bus of a
+//! socketcand server, such as `vcan-gateway` of vcan-rs on Windows.
 //!
 //! One XCP packet per classic CAN frame. Default ids in the server contract
 //! are command `0x7E0` and response `0x7E1`.
@@ -6,6 +7,7 @@
 use crate::transport::{CanDriver, CanFrame};
 use std::io;
 use std::time::Duration;
+use xcp_host::socketcand::{Connection, Target};
 
 #[cfg(target_os = "linux")]
 mod linux {
@@ -126,34 +128,52 @@ mod linux {
     }
 }
 
-#[cfg(target_os = "linux")]
-pub use linux::SocketCan;
+enum Driver {
+    #[cfg(target_os = "linux")]
+    Local(linux::SocketCan),
+    Server(Connection),
+}
 
-#[cfg(not(target_os = "linux"))]
-pub struct SocketCan;
+/// A CAN interface.
+pub struct SocketCan(Driver);
 
-#[cfg(not(target_os = "linux"))]
 impl SocketCan {
-    pub fn open(_ifname: &str) -> io::Result<Self> {
-        Err(io::Error::new(
-            io::ErrorKind::Unsupported,
-            "SocketCAN is Linux-only",
-        ))
+    /// Opens `interface`:
+    ///
+    /// - `vcan0`: on Linux the SocketCAN interface, elsewhere that interface
+    ///   of the vcan-rs gateway on this computer;
+    /// - `vcan0@host:port`, or the text that "Copy socketcand" of vcan-rs
+    ///   gives: a bus of that socketcand server.
+    pub fn open(interface: &str) -> io::Result<Self> {
+        let target = match Target::parse(interface) {
+            Some(target) => target,
+            #[cfg(target_os = "linux")]
+            None => return Ok(Self(Driver::Local(linux::SocketCan::open(interface)?))),
+            #[cfg(not(target_os = "linux"))]
+            None => Target::local(interface),
+        };
+        Ok(Self(Driver::Server(Connection::open(&target)?)))
     }
 }
 
-#[cfg(not(target_os = "linux"))]
 impl CanDriver for SocketCan {
-    fn send(&mut self, _frame: &CanFrame) -> io::Result<()> {
-        Err(io::Error::new(
-            io::ErrorKind::Unsupported,
-            "SocketCAN is Linux-only",
-        ))
+    fn send(&mut self, frame: &CanFrame) -> io::Result<()> {
+        match &mut self.0 {
+            #[cfg(target_os = "linux")]
+            Driver::Local(can) => can.send(frame),
+            Driver::Server(can) => can.send(frame.id, frame.extended, &frame.data),
+        }
     }
-    fn recv(&mut self, _timeout: Duration) -> io::Result<Option<CanFrame>> {
-        Err(io::Error::new(
-            io::ErrorKind::Unsupported,
-            "SocketCAN is Linux-only",
-        ))
+
+    fn recv(&mut self, timeout: Duration) -> io::Result<Option<CanFrame>> {
+        match &mut self.0 {
+            #[cfg(target_os = "linux")]
+            Driver::Local(can) => can.recv(timeout),
+            Driver::Server(can) => Ok(can.recv(timeout)?.map(|frame| CanFrame {
+                id: frame.id,
+                extended: frame.extended,
+                data: frame.data,
+            })),
+        }
     }
 }
