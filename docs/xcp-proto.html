@@ -40,7 +40,7 @@
   <h2>Modules</h2>
   <div class="grid">
     <div class="card"><h3><code>transport</code></h3><p>TCP, UDP, serial and CAN transports and their framing, behind one <code>Transport</code> trait.</p></div>
-    <div class="card"><h3><code>socketcan</code></h3><p>Linux SocketCAN, for <code>vcan0</code> or a real CAN adapter.</p></div>
+    <div class="card"><h3><code>socketcan</code></h3><p>Linux SocketCAN, for <code>vcan0</code> or a real CAN adapter; on Windows the same through vcan-rs. <code>vcan0@host:port</code> uses any socketcand server.</p></div>
     <div class="card"><h3><code>master</code></h3><p><code>XcpMaster</code>: the command layer: CONNECT, GET_STATUS, GET_ID, SET_MTA, UPLOAD, DOWNLOAD, and the DAQ commands.</p></div>
     <div class="card"><h3><code>daq</code></h3><p><code>DaqPlan</code> packs signals into DAQ lists and ODTs; <code>DaqDecoder</code> turns the DTO stream into <code>DaqSample</code>s.</p></div>
     <div class="card"><h3><code>mock</code></h3><p>An in-process XCP server for tests and the client's built-in simulator, so no hardware is needed.</p></div>
