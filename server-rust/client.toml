@@ -1,4 +1,4 @@
-# xcp-client session for the rust demo server: SocketCAN on vcan0, its A2L,
+# xcp-client session for the rust demo server: CAN on vcan0, its A2L,
 # connect at startup. Used by `make run-client-rust`.
 [connection]
 transport = "socketcan"

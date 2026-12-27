@@ -51,10 +51,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "xcp-host"
+version = "0.2.0"
+dependencies = [
+ "libc",
+]
+
+[[package]]
 name = "xcp-server"
 version = "0.2.0"
 dependencies = [
  "libc",
+ "xcp-host",
  "xcp-server-macros",
  "xcp-wire",
 ]

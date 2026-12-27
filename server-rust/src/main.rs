@@ -1,4 +1,5 @@
-//! XCP demo server on Linux SocketCAN (default `vcan0`), Rust edition.
+//! XCP demo server on CAN (default `vcan0`), Rust edition: Linux SocketCAN, or
+//! a socketcand server such as vcan-rs on Windows.
 //! Feature parity with `server-c/demo.c`.
 //!
 //! Measurements (event `10ms`): `sig_sine`, `sig_square`, `sig_sawtooth`
@@ -13,15 +14,15 @@
 //! 0.05 s; both wrap. They are calibrations, so a master can write any start
 //! value; the `_value` measurements mirror them for DAQ.
 //!
-//! Transports, both at once: SocketCAN (CAN id 0x7E0 for commands, 0x7E1 for
-//! responses) and XCP on Ethernet, TCP and UDP on 0.0.0.0:5555. One master
+//! Transports, both at once: CAN (id 0x7E0 for commands, 0x7E1 for responses) and XCP on Ethernet, TCP and UDP on 0.0.0.0:5555. One master
 //! at a time: a CONNECT on either transport takes the session over.
 
 use std::f64::consts::TAU;
+use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
+use xcp_server::hostcan::HostCan;
 use xcp_server::net::{Ethernet, MonotonicClock};
-use xcp_server::socketcan::SocketCan;
 use xcp_server::{
     Config, Event, Server, Transmit, Unit, Unrestricted, Xcp, calibration, measurement,
 };
@@ -176,13 +177,36 @@ fn parse_id(s: Option<String>, default: u32) -> u32 {
     .unwrap_or(default)
 }
 
-fn main() -> std::io::Result<()> {
+/// Windows rounds waits up to its timer period, 15.6 ms by default, which is
+/// longer than the 10 ms raster.
+#[cfg(windows)]
+fn fine_timer() {
+    #[link(name = "winmm")]
+    unsafe extern "system" {
+        fn timeBeginPeriod(period_ms: u32) -> u32;
+    }
+    // SAFETY: a plain call; Windows undoes it when the process ends.
+    unsafe { timeBeginPeriod(1) };
+}
+
+fn main() -> ExitCode {
+    match run() {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("xcp-demo-rust: {e}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn run() -> std::io::Result<()> {
     if std::env::args().skip(1).any(|a| a == "-h" || a == "--help") {
         println!(
             "Usage: xcp-demo-rust [ifname] [cmd_id] [res_id]
 
 Arguments:
-  ifname       SocketCAN interface (default: vcan0)
+  ifname       CAN interface: SocketCAN on Linux, vcan-rs on Windows, or
+               vcan0@host:port for a socketcand server (default: vcan0)
   cmd_id       CAN id of master commands (default: 0x7E0, hex with 0x)
   res_id       CAN id of server responses (default: 0x7E1, hex with 0x)
 
@@ -204,12 +228,14 @@ Options:
         memory,
         MonotonicClock,
     );
-    let mut can = SocketCan::open(&ifname, cmd_id, res_id)?;
+    let mut can = HostCan::open(&ifname, cmd_id, res_id)?;
     let mut eth = Ethernet::bind(XCP_PORT)?;
     println!(
         "xcp-demo-rust on {ifname}  cmd {cmd_id:#X}  res {res_id:#X}  and 0.0.0.0:{XCP_PORT} TCP/UDP"
     );
     let mut owner = Link::None;
+    #[cfg(windows)]
+    fine_timer();
 
     let period = Duration::from_millis(10);
     let mut next = Instant::now() + period;
@@ -252,7 +278,7 @@ Options:
 }
 
 fn poll_all(
-    can: &mut SocketCan,
+    can: &mut HostCan,
     eth: &mut Ethernet,
     server: &mut CanServer,
     owner: &mut Link,
