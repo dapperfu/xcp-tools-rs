@@ -48,7 +48,17 @@
 
 <section>
   <h2>Usage</h2>
-<pre><code>xcp-a2l --elf app.elf --map app.map --out app.a2l</code></pre>
+<pre><code>xcp-a2l --elf app.elf --map app.map --out app.a2l
+xcp-a2l path/to/build</code></pre>
+  <p>The second form takes a build folder with one <code>.elf</code> and uses the files named like it:</p>
+  <table>
+    <tr><th>File</th><th>Used as</th></tr>
+    <tr><td><code>app.elf</code></td><td>the firmware; the only file required</td></tr>
+    <tr><td><code>app.map</code> or <code>app.elf.map</code></td><td><code>--map</code></td></tr>
+    <tr><td><code>app.sym</code> or <code>app.sys</code></td><td><code>--sym</code></td></tr>
+    <tr><td><code>app.a2l</code></td><td><code>--a2l</code>, then overwritten with the result</td></tr>
+  </table>
+  <p>With several <code>.elf</code> files, pass <code>--elf</code>, or choose one in <code>xcp-gui</code>.</p>
   <table>
     <tr><th>Option</th><th>Meaning</th></tr>
     <tr><td><code>--elf &lt;file&gt;</code></td><td>ELF with DWARF debug info to read variables from</td></tr>
