@@ -17,6 +17,8 @@ CAN_IF = os.environ.get("XCP_CAN_IF", "vcan0")
 
 
 def _available():
+    if os.name == "nt":
+        return False  # see SilBoard.start
     try:
         sil.find_qemu()
         socket.if_nametoindex(CAN_IF)

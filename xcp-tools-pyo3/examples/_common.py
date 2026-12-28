@@ -28,7 +28,8 @@ def parser(description: str) -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(description=description)
     ap.add_argument("--a2l", type=Path, default=A2L, help="A2L file (default: %(default)s)")
     ap.add_argument("--elf", type=Path, default=ELF, help="flash file run in QEMU (default: %(default)s)")
-    ap.add_argument("--can-if", default="vcan0", help="SocketCAN interface (default: %(default)s)")
+    ap.add_argument("--can-if", default="vcan0", help="CAN interface: SocketCAN on Linux, vcan-rs on Windows, "
+                    "or vcan0@host:port for a socketcand server (default: %(default)s)")
     ap.add_argument("--board", action="store_true",
                     help="talk to a real board on --can-if instead of starting QEMU")
     return ap

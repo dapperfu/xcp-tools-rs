@@ -127,7 +127,8 @@ impl Client {
         Ok(Self::from_transport(Box::new(t), timeout))
     }
 
-    /// XCP on CAN through a Linux SocketCAN interface ("can0", "vcan0").
+    /// XCP on CAN: "vcan0" is a SocketCAN interface on Linux and one of
+    /// vcan-rs on Windows, "vcan0@host:port" one of a socketcand server.
     ///
     /// `tx_id` carries the commands (master to server), `rx_id` the
     /// responses and DAQ packets. `pad` fills every frame to 8 bytes.

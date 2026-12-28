@@ -79,6 +79,10 @@ class SilBoard:
 
     # ------------------------------------------------------------ life cycle
     def start(self) -> "SilBoard":
+        if os.name == "nt":
+            # Neither the harness's Unix socket nor can-host-socketcan exists there.
+            raise NotImplementedError(
+                "SilBoard needs Linux: QEMU on Windows cannot join a CAN interface yet")
         self._tmp = tempfile.TemporaryDirectory(prefix="xcp-tools-sil-")
         d = Path(self._tmp.name)
         machine = f"{self.machine},sil=sil"
