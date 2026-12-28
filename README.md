@@ -100,8 +100,30 @@ and in the windows:
 | `vcan0` | On Linux that SocketCAN interface, on Windows that interface of vcan-rs on this computer (127.0.0.1:29537) |
 | `vcan0@vcan-rs (can://127.0.0.1:29537)` | What **Copy socketcand** in vcan-rs copies |
 | `can0@host:29536` | An interface of any socketcand server, also from Linux. Without a port, 29537 is used |
+| `vector1`, `vector2` | Only for the servers, on Windows: virtual CAN channel 1 or 2 of the Vector driver, see [CANape](#canape) |
 
 A server ends with an error when the gateway stops.
+
+### CANape
+
+On Windows the servers can use the virtual CAN channels of the Vector driver,
+which CANape sees too, so neither CAN hardware nor vcan-rs is needed. The
+driver and `vxlapi64.dll` come with CANape; a server loads the DLL when it
+opens the channel, from its own folder, System32 or the installed CANape.
+
+1. Build a server and its A2L with `make demo-c` or `make demo-rust-server`.
+2. Start it on a channel: `server-c/build/xcp_demo_c.exe vector1` or
+   `server-rust/target/release/xcp-demo-rust.exe vector1`.
+3. In CANape create an XCP device from `server-c/demo.a2l` or
+   `server-rust/demo.a2l`, on the CAN channel that is mapped to channel 1 of
+   the virtual CAN bus (Vector Hardware Manager shows and changes the mapping).
+   The A2L has the identifiers, 0x7E0 and 0x7E1.
+
+The driver may connect both virtual channels to one bus: a frame sent on one is
+then received on the other as well. Servers that run at the same time therefore
+need different identifiers, given after the channel (`vector2 0x7E2 0x7E3`) and
+changed in the CANape device too. The two demo servers also share port 5555, so
+only one of them can run at a time.
 
 ### Windows programs and installer
 
