@@ -119,8 +119,9 @@ opens the channel, from its own folder, System32 or the installed CANape.
    the virtual CAN bus (Vector Hardware Manager shows and changes the mapping).
    The A2L has the identifiers, 0x7E0 and 0x7E1.
 
-If CANape reports that it is "in permanent offline mode", it lets no device go
-online, whatever the server or A2L; check its licence first.
+If CANape reports "permanent offline mode" or "'Restricted or analysis mode'
+active", it has found no CANape licence and lets no device go online, whatever
+the server or A2L.
 
 The driver may connect both virtual channels to one bus: a frame sent on one is
 then received on the other as well. Servers that run at the same time therefore
