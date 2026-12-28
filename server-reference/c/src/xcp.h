@@ -102,6 +102,13 @@ int xcp_socketcand_init(const char *ifname, uint32_t cmd_id, uint32_t res_id);
 int xcp_socketcand_poll(int timeout_ms);  /* <0 when the connection is lost */
 void xcp_socketcand_close(void);
 
+/* The same on a virtual CAN channel of the Vector driver (Windows), for a
+ * master such as CANape on the same PC. `ifname` is "vector1" or "vector2".
+ * See xcp_vector.h for the reason of a failure. */
+int xcp_vector_init(const char *ifname, uint32_t cmd_id, uint32_t res_id);
+int xcp_vector_poll(int timeout_ms);      /* <0 when the driver fails */
+void xcp_vector_close(void);
+
 /* ---- TCP+UDP transport (hosts: Unix and Windows) ------------------------ */
 #if (defined(__unix__) || defined(__APPLE__) || defined(_WIN32)) && !defined(ARDUINO)
 int xcp_posix_init(uint16_t port);       /* calls xcp_init(); 0 on success */

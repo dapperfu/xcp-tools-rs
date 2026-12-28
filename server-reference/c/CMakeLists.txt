@@ -8,7 +8,8 @@ endif()
 
 # Core library. Consumers add their own xcp_cfg.h directory to the include
 # path of this target (or pass -D overrides) to configure it.
-add_library(xcp STATIC src/xcp_core.c src/xcp_posix.c src/xcp_symbols.c src/xcp_socketcan.c src/xcp_socketcand.c)
+add_library(xcp STATIC src/xcp_core.c src/xcp_posix.c src/xcp_symbols.c src/xcp_socketcan.c src/xcp_socketcand.c
+  src/xcp_vector.c)
 target_include_directories(xcp PUBLIC src)
 if(WIN32)
   target_link_libraries(xcp PUBLIC ws2_32)
@@ -36,7 +37,7 @@ endif()
 
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux" OR MINGW)
   add_executable(xcp_demo_can examples/posix_demo/can_demo.c src/xcp_core.c src/xcp_symbols.c
-    src/xcp_socketcan.c src/xcp_socketcand.c)
+    src/xcp_socketcan.c src/xcp_socketcand.c src/xcp_vector.c)
   target_include_directories(xcp_demo_can PRIVATE src)
   target_compile_definitions(xcp_demo_can PRIVATE XCP_MAX_CTO=8 XCP_MAX_DTO=8 XCP_ENABLE_TIMESTAMP=1)
   target_compile_options(xcp_demo_can PRIVATE -g -fno-pie -fdata-sections -Wall -Wextra)
@@ -64,5 +65,11 @@ if(TARGET xcp_demo_can)
   if(Python3_FOUND)
     add_test(NAME socketcand COMMAND ${Python3_EXECUTABLE}
       ${CMAKE_SOURCE_DIR}/tests/test_socketcand.py $<TARGET_FILE:xcp_demo_can>)
+    if(MINGW)
+      # Skipped where the Vector driver is not installed.
+      add_test(NAME vector COMMAND ${Python3_EXECUTABLE}
+        ${CMAKE_SOURCE_DIR}/tests/test_vector.py $<TARGET_FILE:xcp_demo_can>)
+      set_tests_properties(vector PROPERTIES SKIP_RETURN_CODE 77)
+    endif()
   endif()
 endif()

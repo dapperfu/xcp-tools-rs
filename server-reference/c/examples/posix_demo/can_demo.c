@@ -2,7 +2,8 @@
  *   sudo ip link add dev vcan0 type vcan && sudo ip link set up vcan0
  *   ./xcp_demo_can vcan0
  * On Windows, or for vcan0@host:port, it uses a socketcand server such as
- * vcan-gateway of vcan-rs.
+ * vcan-gateway of vcan-rs. vector1 and vector2 are, on Windows, the virtual
+ * CAN channels of the Vector driver, for CANape on the same PC.
  * Master uses command id 0x7E0 and response id 0x7E1.
  */
 #define _POSIX_C_SOURCE 200809L
@@ -13,6 +14,7 @@
 #include <unistd.h>
 #include "xcp.h"
 #include "xcp_socketcand.h"
+#include "xcp_vector.h"
 #ifdef _WIN32
 #include <windows.h>
 #include <timeapi.h>
@@ -43,7 +45,7 @@ int main(int argc, char **argv)
 {
     for (int i = 1; i < argc; i++) {
         if (strcmp(argv[i], "-h") == 0 || strcmp(argv[i], "--help") == 0) {
-            printf("Usage: %s [ifname]\n\nArguments:\n  ifname       CAN interface, or vcan0@host:port for a socketcand server (default: vcan0)\n\nOptions:\n  -h, --help   show this help\n", argv[0]);
+            printf("Usage: %s [ifname]\n\nArguments:\n  ifname       CAN interface, vcan0@host:port for a socketcand server, or\n               vector1 and vector2 for the virtual CAN channels of Vector's\n               driver (Windows; for CANape) (default: vcan0)\n\nOptions:\n  -h, --help   show this help\n", argv[0]);
             return 0;
         }
     }
@@ -62,6 +64,15 @@ int main(int argc, char **argv)
             return 1;
         }
         poll_can = xcp_socketcan_poll;
+    }
+#endif
+#ifdef XCP_VECTOR
+    if (xcp_vxl_channel(ifname) > 0) {
+        if (xcp_vector_init(ifname, 0x7E0, 0x7E1) != 0) {
+            fprintf(stderr, "%s\n", xcp_vxl_error());
+            return 1;
+        }
+        poll_can = xcp_vector_poll;
     }
 #endif
     if (!poll_can) {
