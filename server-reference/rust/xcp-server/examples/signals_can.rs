@@ -62,10 +62,12 @@ fn waves(p: f32) -> (f32, f32, f32) {
 }
 
 fn parse_id(s: Option<String>, default: u32) -> u32 {
-    s.and_then(|s| match s.strip_prefix("0x").or_else(|| s.strip_prefix("0X")) {
-        Some(h) => u32::from_str_radix(h, 16).ok(),
-        None => s.parse().ok(),
-    })
+    s.and_then(
+        |s| match s.strip_prefix("0x").or_else(|| s.strip_prefix("0X")) {
+            Some(h) => u32::from_str_radix(h, 16).ok(),
+            None => s.parse().ok(),
+        },
+    )
     .unwrap_or(default)
 }
 
@@ -98,6 +100,7 @@ Options:
         memory,
         MonotonicClock,
     );
+    xcp_server::net::fine_timer();
     let mut can = HostCan::open(&ifname, cmd_id, res_id)?;
     println!("xcp_signals on {ifname}  cmd {cmd_id:#X}  res {res_id:#X}");
 

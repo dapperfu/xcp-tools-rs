@@ -48,6 +48,7 @@ Options:
         memory,
         MonotonicClock,
     );
+    xcp_server::net::fine_timer();
     let mut can = HostCan::open(&ifname, 0x7E0, 0x7E1)?;
     println!(
         "xcp_demo_can on {ifname}  cmd 0x7E0  res 0x7E1  counter @ {:p}",

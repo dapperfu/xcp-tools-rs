@@ -17,6 +17,20 @@ use xcp_wire::cmd;
 use crate::frame::{self, Deframer};
 use crate::{Clock, Transmit, Xcp};
 
+/// Asks Windows for waits of 1 ms, for a raster of 10 ms or so: it rounds
+/// them up to 15.6 ms otherwise. Does nothing elsewhere.
+pub fn fine_timer() {
+    #[cfg(windows)]
+    {
+        #[link(name = "winmm")]
+        unsafe extern "system" {
+            fn timeBeginPeriod(period_ms: u32) -> u32;
+        }
+        // SAFETY: a plain call; Windows undoes it when the process ends.
+        unsafe { timeBeginPeriod(1) };
+    }
+}
+
 /// Microseconds of the monotonic clock since the first timestamp.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct MonotonicClock;

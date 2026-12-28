@@ -1,4 +1,4 @@
-//! XCP demo ECU for Linux: TCP and UDP on port 5555, or the port given as
+//! XCP demo ECU for Linux and Windows: TCP and UDP on port 5555, or the port given as
 //! the first argument. The Rust counterpart of
 //! `server-reference/c/examples/posix_demo/main.c`, with the same variables, so the C
 //! server's host test and the desktop client work with either.
@@ -13,7 +13,7 @@
 
 use std::time::{Duration, Instant};
 
-use xcp_server::net::{Ethernet, MonotonicClock};
+use xcp_server::net::{Ethernet, MonotonicClock, fine_timer};
 use xcp_server::{Address, Config, Event, Memory, Server, Unit, calibration, measurement, symbols};
 
 static EV_10MS: Event = Event::new(c"10ms", 10, Unit::Ms1);
@@ -33,6 +33,7 @@ static demo_enable: u8 = 1;
 /// its data, so a wrong address gets an error response instead of a crash.
 struct Image;
 
+#[cfg(not(windows))]
 unsafe extern "C" {
     // Defined by the linker.
     static __executable_start: u8;
@@ -40,6 +41,40 @@ unsafe extern "C" {
     static end: u8;
 }
 
+#[cfg(windows)]
+unsafe extern "C" {
+    // The headers of the image, from the linker too.
+    static __ImageBase: u8;
+}
+
+/// On Windows the image has its section table: all of the image is readable,
+/// and what the table calls writable may be written.
+#[cfg(windows)]
+impl Image {
+    fn allowed(at: Address, len: u32, write: bool) -> bool {
+        const MEM_WRITE: u32 = 0x8000_0000;
+        let base = &raw const __ImageBase;
+        // SAFETY: the offsets are those of the PE format, and the headers
+        // stay mapped with the image.
+        let u32_at = |offset: usize| unsafe { base.add(offset).cast::<u32>().read_unaligned() };
+        let nt = u32_at(0x3C) as usize;
+        let sections = (u32_at(nt + 4) >> 16) as usize;
+        let table = nt + 24 + (u32_at(nt + 20) & 0xFFFF) as usize;
+        let within = |start: u32, size: u32| {
+            (at.address as usize)
+                .checked_sub(base as usize + start as usize)
+                .is_some_and(|a| a <= size as usize && len as usize <= size as usize - a)
+        };
+        if !write {
+            return within(0, u32_at(nt + 24 + 56));
+        }
+        (0..sections)
+            .map(|k| table + 40 * k)
+            .any(|s| u32_at(s + 36) & MEM_WRITE != 0 && within(u32_at(s + 12), u32_at(s + 8)))
+    }
+}
+
+#[cfg(not(windows))]
 impl Image {
     fn allowed(at: Address, len: u32, write: bool) -> bool {
         // Only the addresses of the linker's symbols are taken.
@@ -86,6 +121,7 @@ Options:
         .unwrap_or(5555);
     let config = Config::new("xcp_demo").events(&EVENTS);
     let mut server = Box::new(DemoServer::new(config, Image, MonotonicClock));
+    fine_timer();
     let mut eth = Ethernet::bind(port)?;
     let (ev_10ms, ev_100ms) = (server.event_id(&EV_10MS), server.event_id(&EV_100MS));
 
