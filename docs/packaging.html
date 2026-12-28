@@ -61,9 +61,13 @@ make deb-install</code></pre>
 </section>
 
 <section>
-  <h2>Windows installer</h2>
+  <h2>Windows programs and installer</h2>
 <pre><code>make win</code></pre>
-  <p>Run from an MSYS2 shell with Rust, NSIS, CMake and GCC, this writes
+  <p>Run from an MSYS2 shell with Rust, NSIS, CMake and GCC, this writes each
+  program to <code>build/win/bin</code> as an <code>.exe</code> that runs on its own, without other files or a Visual C++
+  runtime. <code>xcp-gui.exe</code> also contains the other programs and runs those copies, which it unpacks to
+  <code>%LOCALAPPDATA%\xcp-tools</code>.</p>
+  <p>It also writes
   <code>build/win/xcp-tools-&lt;tag&gt;_&lt;date&gt;&lt;time&gt;[+dirty]-setup.exe</code>, a self-extracting installer
   that proposes <code>C:\e200-toolchain</code>. It adds <code>xcp-a2l</code>, <code>xcp-client</code>,
   <code>xcp-gui</code> and both demo servers to <code>bin</code>, the example sessions and the demos' A2L files to <code>share\xcp-tools</code> and an
