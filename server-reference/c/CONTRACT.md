@@ -17,6 +17,8 @@ Wire format
   `xcp_socketcan_init(ifname, cmd_id, res_id)` / `xcp_socketcan_poll`. No Ethernet header on CAN.
   The same frames through a socketcand server (vcan-rs on Windows):
   `xcp_socketcand_init("vcan0" or "vcan0@host:port", cmd_id, res_id)` / `xcp_socketcand_poll`.
+  And on a virtual CAN channel of the Vector driver (Windows, for CANape):
+  `xcp_vector_init("vector1" or "vector2", cmd_id, res_id)` / `xcp_vector_poll`.
 - Multi-byte fields inside packets use the slave's byte order, reported in CONNECT (`COMM_MODE_BASIC` bit 0).
   Address granularity BYTE. Standard communication model only (no block / interleaved mode).
 
