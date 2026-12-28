@@ -10,7 +10,7 @@ command streams.
 | --- | --- |
 | [`xcp-wire`](xcp-wire) | The packets of the protocol, for a server and for a master: `Command` and `Response` with `parse` and `encode` in either byte order, and the codes under them. |
 | [`xcp-server`](xcp-server) | The server. The core does no I/O; the transports are cargo features. |
-| [`xcp-host`](xcp-host) | For programs on a PC, Unix and Windows: waiting on sockets, and the socketcand protocol. The server's `std` transports and the master use it. |
+| [`xcp-host`](xcp-host) | For programs on a PC, Unix and Windows: waiting on sockets, the socketcand protocol, and the virtual CAN channels of the Vector driver (Windows). The server's `std` transports and the master use it. |
 | [`xcp-server-macros`](xcp-server-macros) | `#[measurement]` and `#[calibration]`, re-exported by `xcp-server`. |
 
 ## Use
@@ -64,7 +64,7 @@ What depends on the target is a trait:
 | `embedded-can` | `can` | CAN with an `embedded-can` driver |
 | `embedded-io` | `sxi` | a serial line with `embedded-io` |
 | `critical-section` | `Shared` | one server used by the main loop and by interrupts |
-| `std` | `net`, `hostcan`, `socketcan`, `socketcand`, `task` | TCP and UDP, CAN with Linux SocketCAN or a socketcand server such as vcan-rs on Windows (`hostcan` picks by the interface's name), and a service with a command thread and an event thread (the counterpart of the FreeRTOS port) |
+| `std` | `net`, `hostcan`, `socketcan`, `socketcand`, `vector`, `task` | TCP and UDP, CAN with Linux SocketCAN, a socketcand server such as vcan-rs on Windows, or a virtual channel of the Vector driver for CANape (`hostcan` picks by the interface's name), and a service with a command thread and an event thread (the counterpart of the FreeRTOS port) |
 
 ## Build and test
 
@@ -87,7 +87,8 @@ The tests need a C compiler: `tests/differential.rs` compiles
 commands, events and disconnects to each and to the Rust core. Responses, DAQ
 packets and the memory afterwards must be equal. `tests/transports.rs` covers
 the framing and each transport except SocketCAN and socketcand; `tests/socketcand.rs` has the
-latter, against a stand-in for the server. `xcp-wire/tests/packets.rs`
+latter, against a stand-in for the server. `xcp-host/tests/vector.rs` sends
+frames over the Vector driver where it is installed. `xcp-wire/tests/packets.rs`
 checks the packets against known bytes in both byte orders, and that `parse`
 reads what `encode` writes. `make test-server-rust` also
 runs the C server's host test (`server-reference/c/tests/test_demo.py`) against the Rust
