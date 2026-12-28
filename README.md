@@ -29,7 +29,7 @@ void loop()  { XCP_POLL(); XCP_EVENT("10ms"); }
 | [`client/xcp-proto`](client/xcp-proto) | Rust library: the XCP master over TCP, serial, SocketCAN and socketcand, DAQ decoding, and a mock server for tests. Its packets are those of `server-reference/rust/xcp-wire`, the crate the Rust server uses. |
 | [`client/xcp-a2l`](client/xcp-a2l) | Rust library and command line tool that writes the A2L file of a firmware build from its ELF file (DWARF types, the `xcp_symbols` section), linker map and `nm` listing. Also reads the A2L subset the client needs. |
 | [`client/xcp-client`](client/xcp-client) | Rust desktop application (egui): connect, list and plot measurements, edit calibrations, set up DAQ, and a command log. |
-| [`client/xcp-gui`](client/xcp-gui) | Rust desktop application (egui): a front end that runs `xcp-a2l`, `xcp-client` and the demo servers from forms and shows their output. |
+| [`client/xcp-gui`](client/xcp-gui) | Rust desktop application (egui): a front end that runs `xcp-a2l`, `xcp-client` and the demo servers from forms and shows their output. `make gui` puts those programs inside it, so that `xcp-gui` works as a single file. |
 | [`plans/`](plans) | The plan the first version was built from, with what is in and out of scope, and the plan of the Rust server. |
 | [`UPDATES.md`](UPDATES.md) | Back-ported history of the reconstructed 0.x feature versions, from the first working build. |
 | [`reference/`](reference) | Public documents on the protocol: the AUTOSAR XCP specification and the table of contents of the ASAM protocol layer standard. |
@@ -46,7 +46,7 @@ lists them. It needs CMake and a C compiler for the server (on Windows from MSYS
 | Command | Result |
 | --- | --- |
 | `make setup` | prepare a fresh checkout: git submodules, rustfmt and clippy |
-| `make build` | the server into `server-reference/c/build`, the Rust server into `server-reference/rust/target/release`, the client tools into `client/target/release` (`make server`, `make server-rust`, `make client` for one of them) |
+| `make build` | the server into `server-reference/c/build`, the Rust server into `server-reference/rust/target/release`, the client tools and the GUI into `client/target/release` (`make server`, `make server-rust`, `make client`, `make gui` for one of them) |
 | `make test` | the server's tests (ctest, and the Rust master against its demo ECU), the Rust server's (`make test-server-rust`: against the C core, its transports, its demo ECU) and the client's (`cargo test`) |
 | `make run-demo-c`, `make run-demo-rust` | bring up `vcan0` (`CAN_IF=...`, needs sudo the first time) and run the C or Rust demo server; then `make run A2L=server-c/demo.a2l` (or `server-rust/demo.a2l`) |
 | `make demo` | run `xcp_demo`, a demo ECU on TCP and UDP port 5555 (`PORT=...`), for trying the client without hardware; `make demo-rust` runs the one of the Rust server |
@@ -56,7 +56,7 @@ lists them. It needs CMake and a C compiler for the server (on Windows from MSYS
 | `make uninstall` | remove `xcp-a2l`, `xcp-client` and `xcp-gui` from `~/.local/bin` |
 | `make deb` | `.deb` of the host tools and the two demo servers, named `{proj}-{tag}_{date}{time}[+dirty].deb`, installed under `/opt/xcp-tools` with each program on `PATH` |
 | `make deb-install` | build that `.deb` and install it with `sudo apt install` |
-| `make win` | on Windows: a self-extracting installer of the host tools and demo servers for `C:\e200-toolchain`, in `build/win` |
+| `make win` | on Windows: each program as a standalone `.exe` in `build/win/bin`, and a self-extracting installer of them for `C:\e200-toolchain` in `build/win` |
 | `make fmt`, `make lint` | format the Rust code, run clippy |
 | `make check` | format check, clippy and all tests |
 | `make clean` | remove `server-reference/c/build`, `server-reference/rust/target`, `client/target`, the `.deb` and the Windows installer |
@@ -103,10 +103,19 @@ and in the windows:
 
 A server ends with an error when the gateway stops.
 
-### Windows installer
+### Windows programs and installer
 
 `make win` builds `xcp-a2l`, `xcp-client`, `xcp-gui` and the two demo servers
-and packs them into
+into `build/win/bin`. Each `.exe` runs on its own: copy it anywhere and call it
+from a terminal or a build script. It needs no other file and no Visual C++
+runtime.
+
+`xcp-gui.exe` also contains the other four. It writes a tool to
+`%LOCALAPPDATA%\xcp-tools` when it first starts it, and always runs its own
+copies, not those beside it or on `PATH`. While a demo server runs, **Use in
+client** fills in the client's form for it.
+
+The same programs are packed into
 `build/win/xcp-tools-<tag>_<date><time>[+dirty]-setup.exe`. Run it from an
 MSYS2 shell with Rust, NSIS, CMake and GCC
 (`pacman -S mingw-w64-ucrt-x86_64-{nsis,cmake,ninja,gcc}`).
