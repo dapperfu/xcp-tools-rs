@@ -9,4 +9,6 @@ xcp-wire = { path = "../../server-reference/rust/xcp-wire" }
 # Waiting on sockets and the socketcand protocol, shared with it too.
 xcp-host = { path = "../../server-reference/rust/xcp-host" }
 serialport = { version = "4.10.1", default-features = false }
+
+[target.'cfg(target_os = "linux")'.dependencies]
 libc = "0.2"
