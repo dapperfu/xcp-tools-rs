@@ -22,7 +22,7 @@ use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
 use xcp_server::hostcan::HostCan;
-use xcp_server::net::{Ethernet, MonotonicClock};
+use xcp_server::net::{Ethernet, MonotonicClock, fine_timer};
 use xcp_server::{
     Config, Event, Server, Transmit, Unit, Unrestricted, Xcp, calibration, measurement,
 };
@@ -177,18 +177,6 @@ fn parse_id(s: Option<String>, default: u32) -> u32 {
     .unwrap_or(default)
 }
 
-/// Windows rounds waits up to its timer period, 15.6 ms by default, which is
-/// longer than the 10 ms raster.
-#[cfg(windows)]
-fn fine_timer() {
-    #[link(name = "winmm")]
-    unsafe extern "system" {
-        fn timeBeginPeriod(period_ms: u32) -> u32;
-    }
-    // SAFETY: a plain call; Windows undoes it when the process ends.
-    unsafe { timeBeginPeriod(1) };
-}
-
 fn main() -> ExitCode {
     match run() {
         Ok(()) => ExitCode::SUCCESS,
@@ -234,7 +222,6 @@ Options:
         "xcp-demo-rust on {ifname}  cmd {cmd_id:#X}  res {res_id:#X}  and 0.0.0.0:{XCP_PORT} TCP/UDP"
     );
     let mut owner = Link::None;
-    #[cfg(windows)]
     fine_timer();
 
     let period = Duration::from_millis(10);
