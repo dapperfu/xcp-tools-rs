@@ -40,6 +40,8 @@ ifdef WINDOWS
 export TMP  := $(or $(TMP),$(shell cygpath -w /tmp))
 export TEMP := $(TMP)
 endif
+# An absolute path as the programs read it: C:/... on Windows.
+native = $(if $(WINDOWS),$(shell cygpath -m '$(abspath $(1))'),$(abspath $(1)))
 
 SERVER_DIR   := server-reference/c
 SERVER_BUILD := $(SERVER_DIR)/build
@@ -50,8 +52,9 @@ DEMO_C_A2L   := $(DEMO_C_DIR)/demo.a2l
 DEMO_R_DIR   := server-rust
 DEMO_R_BIN   := $(DEMO_R_DIR)/target/release/xcp-demo-rust$(EXE)
 DEMO_R_A2L   := $(DEMO_R_DIR)/demo.a2l
-A2L_TOOL     := client/target/release/xcp-a2l
-RUST_DEMO    := $(RUST_DIR)/target/release/examples/posix_demo
+A2L_TOOL     := client/target/release/xcp-a2l$(EXE)
+DEMO_BIN     := $(SERVER_BUILD)/xcp_demo$(EXE)
+RUST_DEMO    := $(RUST_DIR)/target/release/examples/posix_demo$(EXE)
 SIGNALS      := $(RUST_DIR)/target/release/examples/signals_can$(EXE)
 SIGNALS_A2L  := $(RUST_DIR)/xcp-server/examples/signals_can.a2l
 CAN_IF       ?= vcan0
@@ -92,12 +95,12 @@ test: test-server test-server-rust test-client test-demo ## Run every test
 
 test-server: server ## Run the server's tests (ctest), and the Rust master against the demo ECU
 	ctest --test-dir $(SERVER_BUILD) --output-on-failure
-	cd $(CLIENT_DIR) && XCP_DEMO=$(abspath $(SERVER_BUILD)/xcp_demo) $(CARGO) test -p xcp-proto --test demo_ecu
+	cd $(CLIENT_DIR) && XCP_DEMO='$(call native,$(DEMO_BIN))' $(CARGO) test -p xcp-proto --test demo_ecu
 
 test-server-rust: server-rust ## Test the Rust server: against the C core, its transports, the demo ECU
 	cd $(RUST_DIR) && $(CARGO) test --release --all-features
-	XCP_DEMO=$(abspath $(RUST_DEMO)) python3 $(SERVER_DIR)/tests/test_demo.py
-	cd $(CLIENT_DIR) && XCP_DEMO=$(abspath $(RUST_DEMO)) $(CARGO) test -p xcp-proto --test demo_ecu
+	python3 $(SERVER_DIR)/tests/test_demo.py $(RUST_DEMO)
+	cd $(CLIENT_DIR) && XCP_DEMO='$(call native,$(RUST_DEMO))' $(CARGO) test -p xcp-proto --test demo_ecu
 
 test-client: ## Run the client workspace's tests (cargo test)
 	cd $(CLIENT_DIR) && $(CARGO) test --workspace
@@ -113,7 +116,7 @@ test-demo: ## Run both demo servers' tests
 ########################################################################
 
 demo: server ## Run the demo ECU on TCP and UDP port PORT (stop with Ctrl-C)
-	$(SERVER_BUILD)/xcp_demo $(PORT)
+	$(DEMO_BIN) $(PORT)
 
 demo-rust: server-rust ## The same demo ECU from the Rust server
 	$(RUST_DEMO) $(PORT)
@@ -121,7 +124,7 @@ demo-rust: server-rust ## The same demo ECU from the Rust server
 signals: ## Build the CAN signals server and regenerate its A2L
 	cd $(RUST_DIR) && CARGO_PROFILE_RELEASE_DEBUG=true $(CARGO) build --release --example signals_can --features std
 	cd $(CLIENT_DIR) && $(CARGO) build --release -p xcp-a2l
-	$(CLIENT_DIR)/target/release/xcp-a2l --elf $(SIGNALS) --a2l $(SIGNALS_A2L) --out $(SIGNALS_A2L)
+	$(A2L_TOOL) --elf $(SIGNALS) --a2l $(SIGNALS_A2L) --out $(SIGNALS_A2L)
 
 ifdef WINDOWS
 vcan:
@@ -156,25 +159,25 @@ run-demo-rust: vcan demo-rust-server ## Bring up CAN_IF and run the Rust demo se
 	$(DEMO_R_BIN) $(CAN_IF)
 
 run-client-c: ## Run xcp-client on CAN_IF against the C demo server (server-c/client.toml)
-	$(CARGO) run --release --manifest-path $(CLIENT_DIR)/Cargo.toml -p xcp-client -- --config '$(abspath server-c/client.toml)'
+	$(CARGO) run --release --manifest-path $(CLIENT_DIR)/Cargo.toml -p xcp-client -- --config '$(call native,server-c/client.toml)'
 
 run-client-rust: ## Run xcp-client on CAN_IF against the Rust demo server (server-rust/client.toml)
-	$(CARGO) run --release --manifest-path $(CLIENT_DIR)/Cargo.toml -p xcp-client -- --config '$(abspath server-rust/client.toml)'
+	$(CARGO) run --release --manifest-path $(CLIENT_DIR)/Cargo.toml -p xcp-client -- --config '$(call native,server-rust/client.toml)'
 
-run-gui: client ## Run the front end of all the tools (xcp-gui); BUILD=<folder> opens a build folder
-	$(CLIENT_DIR)/target/release/xcp-gui $(if $(BUILD),'$(abspath $(BUILD))')
+run-gui: client demo-c demo-rust-server ## Run the front end of all the tools (xcp-gui); BUILD=<folder> opens a build folder
+	PATH="$(abspath $(dir $(DEMO_C_BIN))):$(abspath $(dir $(DEMO_R_BIN))):$$PATH" $(CLIENT_DIR)/target/release/xcp-gui $(if $(BUILD),'$(call native,$(BUILD))')
 
 run: ## Run the desktop client (xcp-client); A2L=<file> loads it at startup
-	$(CARGO) run --release --manifest-path $(CLIENT_DIR)/Cargo.toml -p xcp-client -- $(if $(A2L),--a2l '$(abspath $(A2L))')
+	$(CARGO) run --release --manifest-path $(CLIENT_DIR)/Cargo.toml -p xcp-client -- $(if $(A2L),--a2l '$(call native,$(A2L))')
 
 install: client ## Install xcp-a2l, xcp-client and xcp-gui into PREFIX/bin (default ~/.local/bin)
 	install -d "$(PREFIX)/bin"
-	install -m 0755 $(CLIENT_DIR)/target/release/xcp-a2l "$(PREFIX)/bin/xcp-a2l"
-	install -m 0755 $(CLIENT_DIR)/target/release/xcp-client "$(PREFIX)/bin/xcp-client"
-	install -m 0755 $(CLIENT_DIR)/target/release/xcp-gui "$(PREFIX)/bin/xcp-gui"
+	install -m 0755 $(CLIENT_DIR)/target/release/xcp-a2l$(EXE) "$(PREFIX)/bin/xcp-a2l$(EXE)"
+	install -m 0755 $(CLIENT_DIR)/target/release/xcp-client$(EXE) "$(PREFIX)/bin/xcp-client$(EXE)"
+	install -m 0755 $(CLIENT_DIR)/target/release/xcp-gui$(EXE) "$(PREFIX)/bin/xcp-gui$(EXE)"
 
 uninstall: ## Remove xcp-a2l, xcp-client and xcp-gui from PREFIX/bin (default ~/.local/bin)
-	rm -f "$(PREFIX)/bin/xcp-a2l" "$(PREFIX)/bin/xcp-client" "$(PREFIX)/bin/xcp-gui"
+	rm -f "$(PREFIX)/bin/xcp-a2l$(EXE)" "$(PREFIX)/bin/xcp-client$(EXE)" "$(PREFIX)/bin/xcp-gui$(EXE)"
 
 deb: client demo-c demo-rust-server ## Build a .deb named {proj}-{tag}_{date}{time}[+dirty].deb
 	DEMO_C_DIR='$(abspath $(DEMO_C_DIR))' DEMO_RUST_DIR='$(abspath $(DEMO_R_DIR))' DEB_PREFIX='$(DEB_PREFIX)' DEB_DEST='$(abspath $(DEB_DEST))' CLIENT_DIR='$(abspath $(CLIENT_DIR))' packaging/deb.sh
