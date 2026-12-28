@@ -47,7 +47,10 @@ pub fn read_transports(file: &object::File) -> Result<Vec<Transport>, String> {
     else {
         return Ok(Vec::new());
     };
-    let size = sym.size() as usize;
+    let size = match sym.size() as usize {
+        0 if file.format() != object::BinaryFormat::Elf => unsized_record(file, &sym),
+        size => size,
+    };
     if size == 0 || size % ENTRY != 0 {
         return Err(format!(
             "{SYMBOL}: {size} bytes is not a whole number of {ENTRY}-byte entries"
@@ -61,6 +64,18 @@ pub fn read_transports(file: &object::File) -> Result<Vec<Transport>, String> {
         .enumerate()
         .map(|(i, e)| decode(i, e, little))
         .collect()
+}
+
+/// The size of the record in a PE or COFF file, whose symbols have none: the first entry and those
+/// after it that begin with the magic number.
+fn unsized_record(file: &object::File, sym: &object::Symbol) -> usize {
+    let mut size = ENTRY;
+    while let Some(bytes) = symbol_bytes(file, sym, size + ENTRY)
+        && bytes[size..size + 4] == bytes[..4]
+    {
+        size += ENTRY;
+    }
+    size
 }
 
 /// The symbol's bytes, from its own section: in an object file every section starts at 0, so the

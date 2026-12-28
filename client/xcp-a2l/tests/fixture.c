@@ -4,6 +4,7 @@
  *   mask <a2l name> <bit mask>
  *   event <name> <channel>
  * so the generated file is checked against the image, not against the tool. */
+#include <inttypes.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -61,7 +62,7 @@ uint32_t fx_plain = 5;
 int fx_other_static(void);
 extern const xcp_symbol_t __start_xcp_symbols[], __stop_xcp_symbols[];
 
-#define ROW(name, obj) printf("%s %lu %lu\n", name, (unsigned long)(uintptr_t)&(obj), (unsigned long)sizeof(obj))
+#define ROW(name, obj) printf("%s %" PRIuPTR " %lu\n", name, (uintptr_t)&(obj), (unsigned long)sizeof(obj))
 
 int main(void)
 {
@@ -87,8 +88,8 @@ int main(void)
     ROW("fx_pid.mode", fx_pid.mode);
     ROW("fx_const", fx_const);
     /* Bit-fields have no address: report the byte that holds them. */
-    printf("fx_pid.enabled %lu 1\n", (unsigned long)((uintptr_t)&fx_pid + offsetof(pid_t_, limit) + sizeof(fx_pid.limit)));
-    printf("fx_pid.gear %lu 1\n", (unsigned long)((uintptr_t)&fx_pid + offsetof(pid_t_, limit) + sizeof(fx_pid.limit)));
+    printf("fx_pid.enabled %" PRIuPTR " 1\n", (uintptr_t)&fx_pid + offsetof(pid_t_, limit) + sizeof(fx_pid.limit));
+    printf("fx_pid.gear %" PRIuPTR " 1\n", (uintptr_t)&fx_pid + offsetof(pid_t_, limit) + sizeof(fx_pid.limit));
     /* Read the bit-field layout back from memory. */
     fx_pid.enabled = 1;
     fx_pid.gear = 0;
