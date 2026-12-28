@@ -1,5 +1,6 @@
 //! Child processes of the GUI: find a tool, run it, collect what it prints.
 
+use crate::forms::DemoForm;
 use std::fs::File;
 use std::io::{self, BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
@@ -47,8 +48,11 @@ pub struct Job {
     pub title: String,
     pub lines: Vec<String>,
     pub state: State,
-    /// The A2L this run writes, offered to the client when it succeeds.
+    /// The A2L this run writes, or that describes the server it is; offered
+    /// to the client.
     pub a2l: Option<String>,
+    /// How to reach the server that this run is.
+    pub server: Option<DemoForm>,
     mode: Mode,
     child: Child,
     stdin: Option<ChildStdin>,
@@ -97,6 +101,7 @@ impl Job {
             lines: vec![format!("> {}", command_line(program, args))],
             state: State::Running,
             a2l: None,
+            server: None,
             mode,
             stdin: child.stdin.take(),
             child,

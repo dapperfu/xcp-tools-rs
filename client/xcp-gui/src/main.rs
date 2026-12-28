@@ -1,12 +1,14 @@
 //! egui front end for the command line tools: fill in a form, run the tool,
 //! read its output. `xcp-gui [build folder]` opens on that folder.
 //!
-//! The tools are separate programs, looked for beside this one and then on
-//! `PATH`, so what runs here is what runs in a terminal or a build script.
+//! The tools are separate programs, so what runs here is what runs in a
+//! terminal or a build script. `make gui` puts them inside this one; a build
+//! without them looks beside this program and on `PATH`.
 
 // No console window beside the GUI on Windows.
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
+mod bundle;
 mod forms;
 mod job;
 
@@ -60,7 +62,7 @@ impl Tool {
 
     fn missing(self) -> String {
         format!(
-            "{} was not found beside xcp-gui or on PATH.",
+            "{} is not in this build of xcp-gui (make gui adds it), nor beside it or on PATH.",
             self.program()
         )
     }
@@ -82,7 +84,11 @@ fn main() -> eframe::Result {
     let folder = std::env::args().nth(1);
     let mut app = App {
         tool: Tool::A2l,
-        programs: Tool::ALL.map(|t| find_tool(t.program())),
+        programs: Tool::ALL.map(|t| {
+            let name = t.program();
+            bundle::path(&format!("{name}{}", std::env::consts::EXE_SUFFIX))
+                .or_else(|| find_tool(name))
+        }),
         a2l: A2lForm::default(),
         client: ClientForm::default(),
         demo: DemoForm::default(),
@@ -192,10 +198,20 @@ impl App {
     }
 
     fn run(&mut self, tool: Tool, program: &Path, args: &[String], mode: Mode) {
-        match Job::start(tool.program(), program, args, mode) {
+        let job =
+            bundle::unpack(program).and_then(|()| Job::start(tool.program(), program, args, mode));
+        match job {
             Ok(mut job) => {
-                if tool == Tool::A2l {
-                    job.a2l = Some(self.a2l.out.trim().to_string());
+                match tool {
+                    Tool::A2l => job.a2l = Some(self.a2l.out.trim().to_string()),
+                    Tool::Client => {}
+                    // The bundled A2L fits the bundled server only.
+                    Tool::DemoC | Tool::DemoRust => {
+                        job.a2l = bundle::path(&format!("{}.a2l", tool.program()))
+                            .filter(|a2l| bundle::unpack(a2l).is_ok())
+                            .map(|a2l| a2l.display().to_string());
+                        job.server = Some(self.demo.clone());
+                    }
                 }
                 self.jobs.push(job);
             }
@@ -212,7 +228,7 @@ impl App {
 
     fn output_ui(&mut self, ui: &mut egui::Ui) {
         ui.add_space(4.0);
-        let mut open_a2l = None;
+        let mut open = None;
         ui.horizontal_wrapped(|ui| {
             ui.strong("Output");
             for (k, job) in self.jobs.iter().enumerate() {
@@ -239,11 +255,16 @@ impl App {
                 if ui.button("Copy").clicked() {
                     ui.ctx().copy_text(job.lines.join("\n"));
                 }
-                if job.state == (State::Done { ok: true })
+                // A file is ready when its run has ended, a server while it runs.
+                let ready = match job.server {
+                    Some(_) => job.state == State::Running,
+                    None => job.state == State::Done { ok: true },
+                };
+                if ready
                     && let Some(a2l) = &job.a2l
                     && ui.button("Use in client").clicked()
                 {
-                    open_a2l = Some(a2l.clone());
+                    open = Some((a2l.clone(), job.server.clone()));
                 }
             }
             if self.jobs.iter().any(|j| !j.active()) && ui.button("Clear finished").clicked() {
@@ -251,8 +272,10 @@ impl App {
                 self.shown = self.jobs.len().saturating_sub(1);
             }
         });
-        if let Some(a2l) = open_a2l {
-            if !self.client.a2l.contains(&a2l) {
+        if let Some((a2l, server)) = open {
+            if let Some(server) = server {
+                self.client.use_server(&server, a2l);
+            } else if !self.client.a2l.contains(&a2l) {
                 self.client.a2l.push(a2l);
             }
             self.tool = Tool::Client;

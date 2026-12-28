@@ -101,6 +101,19 @@ pub struct ClientForm {
 }
 
 impl ClientForm {
+    /// Connect to a demo server that was started with `server`.
+    pub fn use_server(&mut self, server: &DemoForm, a2l: String) {
+        self.a2l = vec![a2l];
+        self.transport = TRANSPORTS
+            .iter()
+            .position(|(arg, _)| *arg == "socketcan")
+            .unwrap_or(0);
+        self.target = server.interface.trim().into();
+        self.cto_id = server.cmd_id.trim().into();
+        self.dto_id = server.res_id.trim().into();
+        self.connect = true;
+    }
+
     pub fn args(&self) -> Result<Vec<String>, &'static str> {
         if self.headless && self.config.trim().is_empty() {
             return Err("Running without a window needs a session file.");
@@ -130,6 +143,7 @@ impl ClientForm {
 }
 
 /// Both demo servers take the same positional arguments.
+#[derive(Clone)]
 pub struct DemoForm {
     pub interface: String,
     pub cmd_id: String,
@@ -159,6 +173,15 @@ impl DemoForm {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_demo_server_fills_in_the_client() {
+        let mut form = ClientForm::default();
+        form.use_server(&DemoForm::default(), "demo.a2l".into());
+        let want = "--a2l demo.a2l --transport socketcan --target vcan0 --cto-id 0x7E0 \
+                    --dto-id 0x7E1 --connect";
+        assert_eq!(form.args().unwrap().join(" "), want);
+    }
 
     #[test]
     fn a_build_folder_fills_in_the_a2l_run() {
