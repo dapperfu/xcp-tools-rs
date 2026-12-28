@@ -1,0 +1,74 @@
+    /begin A2ML
+      struct Protocol_Layer {
+        uint;  /* protocol layer version */
+        uint; uint; uint; uint; uint; uint; uint;  /* T1..T7, ms */
+        uchar;  /* MAX_CTO */
+        uint;  /* MAX_DTO */
+        enum { "BYTE_ORDER_MSB_LAST" = 0, "BYTE_ORDER_MSB_FIRST" = 1 };
+        enum { "ADDRESS_GRANULARITY_BYTE" = 1, "ADDRESS_GRANULARITY_WORD" = 2, "ADDRESS_GRANULARITY_DWORD" = 4 };
+      };
+      struct Daq {
+        enum { "STATIC" = 0, "DYNAMIC" = 1 };
+        uint;  /* MAX_DAQ */
+        uint;  /* MAX_EVENT_CHANNEL */
+        uchar;  /* MIN_DAQ */
+        enum { "OPTIMISATION_TYPE_DEFAULT" = 0 };
+        enum { "ADDRESS_EXTENSION_FREE" = 0, "ADDRESS_EXTENSION_ODT" = 1, "ADDRESS_EXTENSION_DAQ" = 3 };
+        enum { "IDENTIFICATION_FIELD_TYPE_ABSOLUTE" = 0 };
+        enum { "GRANULARITY_ODT_ENTRY_SIZE_DAQ_BYTE" = 1 };
+        uchar;  /* MAX_ODT_ENTRY_SIZE_DAQ */
+        enum { "NO_OVERLOAD_INDICATION" = 0, "OVERLOAD_INDICATION_PID" = 1, "OVERLOAD_INDICATION_EVENT" = 2 };
+        taggedstruct {
+          (block "EVENT" struct {
+            char[101];  /* name */
+            char[9];  /* short name */
+            uint;  /* channel number */
+            enum { "DAQ" = 1, "STIM" = 2, "DAQ_STIM" = 3 };
+            uchar;  /* MAX_DAQ_LIST */
+            uchar;  /* time cycle */
+            uchar;  /* time unit */
+            uchar;  /* priority */
+          })*;
+        };
+      };
+      taggedunion Daq_Event {
+        "FIXED_EVENT_LIST" taggedstruct { ("EVENT" uint)*; };
+      };
+      taggedstruct Common_Parameters {
+        block "PROTOCOL_LAYER" struct Protocol_Layer;
+        block "DAQ" struct Daq;
+        block "DAQ_EVENT" taggedunion Daq_Event;
+      };
+      struct CAN_Parameters {
+        uint;  /* XCP on CAN version */
+        taggedstruct {
+          "CAN_ID_BROADCAST" ulong;
+          "CAN_ID_MASTER" ulong;  /* bit 31: extended */
+          "CAN_ID_SLAVE" ulong;
+          "BAUDRATE" ulong;  /* bit/s */
+        };
+      };
+      struct SCI_Parameters {
+        uint;  /* XCP on SCI version */
+        ulong;  /* baud rate */
+        uint;  /* sample point */
+        enum { "SINGLE" = 1, "TRIPLE" = 3 };
+        enum { "HEADER_LEN_CTR_WORD" = 3 };
+        enum { "NO_CHECKSUM" = 0 };
+      };
+      block "IF_DATA" taggedunion if_data {
+        "XCP" struct {
+          taggedstruct Common_Parameters;
+          taggedstruct {
+            (block "XCP_ON_CAN" struct {
+              struct CAN_Parameters;
+              taggedstruct Common_Parameters;
+            })*;
+            (block "XCP_ON_SCI" struct {
+              struct SCI_Parameters;
+              taggedstruct Common_Parameters;
+            })*;
+          };
+        };
+      };
+    /end A2ML

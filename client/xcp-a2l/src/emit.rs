@@ -1,5 +1,8 @@
 use crate::{Module, datatype_size, transport};
 
+/// The grammar of the `IF_DATA XCP` written below. CANape reads no `IF_DATA` without one.
+const A2ML: &str = include_str!("xcp.aml");
+
 /// A2L number: integers in full, everything else in exponent form.
 fn num(v: f64) -> String {
     if v.fract() == 0.0 && v.abs() < 1e15 {
@@ -33,6 +36,7 @@ pub fn write_a2l(module: &Module) -> String {
         module.name,
         text(&module.description)
     ));
+    out.push_str(&A2ML.replace("\r\n", "\n"));
     out.push_str("    /begin MOD_COMMON \"\"\n");
     out.push_str(if module.little_endian {
         "      BYTE_ORDER MSB_LAST\n"
@@ -63,7 +67,8 @@ pub fn write_a2l(module: &Module) -> String {
         out.push_str(&format!(
             "        /begin EVENT \"{}\" \"{}\" {} DAQ 0xFF {} {} 0 /end EVENT\n",
             text(&ev.name),
-            text(&ev.name),
+            // The short name has room for 8 characters.
+            text(&ev.name.chars().take(8).collect::<String>()),
             ev.channel,
             ev.cycle,
             ev.unit
