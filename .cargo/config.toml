@@ -1,0 +1,5 @@
+# Programs for Windows carry the C runtime, so that each .exe runs on its own:
+# without the Visual C++ redistributable, and beside the older runtime DLLs in
+# the bin folder of C:\e200-toolchain.
+[target.'cfg(all(windows, target_env = "msvc"))']
+rustflags = ["-C", "target-feature=+crt-static"]
