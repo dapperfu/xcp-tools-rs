@@ -10,7 +10,7 @@
 //! and a master could then read on past the end of the text. The Rust core
 //! refuses that. So a stream reads no more than the text and then sets the
 //! MTA again.
-#![cfg(target_os = "linux")]
+#![cfg(any(target_os = "linux", windows))]
 
 use std::fmt::Write as _;
 use std::io::Write as _;
@@ -28,6 +28,19 @@ static WINDOW: Mutex<()> = Mutex::new(());
 
 fn window() -> &'static mut [u8] {
     static MAP: Once = Once::new();
+    #[cfg(windows)]
+    MAP.call_once(|| {
+        #[link(name = "kernel32")]
+        unsafe extern "system" {
+            fn VirtualAlloc(at: usize, size: usize, kind: u32, protect: u32) -> usize;
+        }
+        const RESERVE_COMMIT: u32 = 0x3000;
+        const READWRITE: u32 = 4;
+        // SAFETY: a new allocation; it fails if the range is in use.
+        let p = unsafe { VirtualAlloc(BASE as usize, SIZE as usize, RESERVE_COMMIT, READWRITE) };
+        assert_eq!(p, BASE as usize, "cannot map the memory window");
+    });
+    #[cfg(target_os = "linux")]
     MAP.call_once(|| {
         // SAFETY: a new anonymous mapping; it fails if the range is in use.
         let p = unsafe {
@@ -182,6 +195,8 @@ fn build_c(
             "-no-pie",
             "-DXCP_CFG_HEADER=\"diff_cfg.h\"",
         ])
+        // Clear of the window, as a Linux image is.
+        .args(cfg!(windows).then_some("-Wl,--image-base,0x400000,--disable-dynamicbase"))
         .arg(format!("-DDIFF_CTO={cto}"))
         .arg(format!("-DDIFF_DTO={dto}"))
         .arg(format!("-DDIFF_DAQ={daq}"))
