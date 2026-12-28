@@ -1,5 +1,6 @@
 //! XCP on CAN on a PC, by the name of the interface: a local Linux SocketCAN
-//! interface, or a bus of a socketcand server.
+//! interface, a bus of a socketcand server, or on Windows a virtual channel of
+//! the Vector driver.
 
 use std::io;
 use std::time::Duration;
@@ -7,6 +8,8 @@ use std::time::Duration;
 #[cfg(target_os = "linux")]
 use crate::socketcan::SocketCan;
 use crate::socketcand::{SocketCand, Target};
+#[cfg(windows)]
+use crate::vector::{self, VectorCan};
 use crate::{Transmit, Xcp};
 
 /// A CAN interface of the PC.
@@ -16,6 +19,9 @@ pub enum HostCan {
     SocketCan(SocketCan),
     /// A bus of a socketcand server.
     SocketCand(SocketCand),
+    /// A virtual channel of the Vector driver (Windows).
+    #[cfg(windows)]
+    Vector(VectorCan),
 }
 
 impl HostCan {
@@ -23,9 +29,15 @@ impl HostCan {
     ///
     /// - `vcan0`: on Linux the SocketCAN interface, elsewhere that interface
     ///   of the vcan-rs gateway on this computer;
+    /// - `vector1`, `vector2`: on Windows that virtual CAN channel of the
+    ///   Vector driver, which CANape can use at the same time;
     /// - `vcan0@host:port`, or the text that "Copy socketcand" of vcan-rs
     ///   gives: a bus of that socketcand server.
     pub fn open(interface: &str, cmd_id: u32, res_id: u32) -> io::Result<Self> {
+        #[cfg(windows)]
+        if let Some(channel) = vector::channel(interface) {
+            return VectorCan::open(channel, cmd_id, res_id).map(Self::Vector);
+        }
         let target = match Target::parse(interface) {
             Some(target) => target,
             #[cfg(target_os = "linux")]
@@ -42,6 +54,8 @@ impl HostCan {
             #[cfg(target_os = "linux")]
             Self::SocketCan(can) => can.sender(),
             Self::SocketCand(can) => can.sender(),
+            #[cfg(windows)]
+            Self::Vector(can) => can.sender(),
         }
     }
 
@@ -51,6 +65,8 @@ impl HostCan {
             #[cfg(target_os = "linux")]
             Self::SocketCan(can) => can.poll(server, timeout),
             Self::SocketCand(can) => can.poll(server, timeout),
+            #[cfg(windows)]
+            Self::Vector(can) => can.poll(server, timeout),
         }
     }
 }

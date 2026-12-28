@@ -38,7 +38,7 @@
 //! | --- | --- |
 //! | `embedded-can` | [`can`]: one packet per CAN frame, any `embedded-can` driver |
 //! | `embedded-io` | [`sxi`]: serial byte stream with `LEN`/`CTR` framing |
-//! | `std` | [`net`]: TCP and UDP on one port; [`hostcan`]: CAN through Linux SocketCAN (`socketcan`) or a socketcand server ([`socketcand`]), such as vcan-rs on Windows; [`task`]: command and event threads |
+//! | `std` | [`net`]: TCP and UDP on one port; [`hostcan`]: CAN through Linux SocketCAN (`socketcan`) a socketcand server ([`socketcand`]), such as vcan-rs on Windows, or a virtual channel of the Vector driver (`vector`, Windows); [`task`]: command and event threads |
 //!
 //! [`frame`] has the `LEN`/`CTR` framing itself, for a transport of your own.
 
@@ -65,6 +65,8 @@ pub mod socketcand;
 pub mod sxi;
 #[cfg(feature = "std")]
 pub mod task;
+#[cfg(all(feature = "std", windows))]
+pub mod vector;
 
 pub use crate::core::{Config, Event, Server};
 pub use crate::memory::{Address, Memory, Region, Regions, Unrestricted};
