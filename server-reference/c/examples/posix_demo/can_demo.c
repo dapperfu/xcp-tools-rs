@@ -13,6 +13,10 @@
 #include <unistd.h>
 #include "xcp.h"
 #include "xcp_socketcand.h"
+#ifdef _WIN32
+#include <windows.h>
+#include <timeapi.h>
+#endif
 
 volatile uint32_t XCP_MEAS(demo_counter, "10ms");
 volatile uint8_t XCP_CAL(demo_enable);
@@ -47,6 +51,9 @@ int main(int argc, char **argv)
     int (*poll_can)(int) = NULL;
     int64_t next;
 
+#ifdef _WIN32
+    timeBeginPeriod(1);  /* waits are rounded up to 15.6 ms otherwise */
+#endif
     demo_enable = 1;
 #ifdef __linux__
     if (!strchr(ifname, '@')) {

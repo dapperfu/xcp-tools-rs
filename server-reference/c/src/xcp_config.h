@@ -56,9 +56,10 @@
 
 /* DAQ timestamps: 4-byte field in the first ODT of each list.
  * When enabled the port must provide uint32_t xcp_port_timestamp(void).
- * The Arduino, POSIX and FreeRTOS ports do so (1 us resolution). */
+ * The Arduino, POSIX (also on Windows) and FreeRTOS ports do so (1 us resolution). */
 #ifndef XCP_ENABLE_TIMESTAMP
-#  if defined(ARDUINO) || defined(__unix__) || defined(__APPLE__) || defined(XCP_USE_FREERTOS)
+#  if defined(ARDUINO) || defined(__unix__) || defined(__APPLE__) || defined(_WIN32) || \
+      defined(XCP_USE_FREERTOS)
 #    define XCP_ENABLE_TIMESTAMP 1
 #  else
 #    define XCP_ENABLE_TIMESTAMP 0

@@ -54,7 +54,7 @@ Drop-in annotations
 - `static uint32_t XCP_MEAS(name, "event");` and `static float XCP_CAL(name);` declare the object and a
   `xcp_symbol_t` in linker section `xcp_symbols` (`used`). `XCP_EVENT("event")` samples the DAQ lists
   bound to that name. `XCP_BEGIN(Serial)` / `XCP_POLL()` on Arduino. `XCP_BEGIN_TCP(port)` / `XCP_POLL()`
-  on POSIX. `XCP_BEGIN_RTOS(io, stack, priority)` starts the FreeRTOS service task.
+  on POSIX and Windows. `XCP_BEGIN_RTOS(io, stack, priority)` starts the FreeRTOS service task.
 - `xcp_init` binds the section into event channels (first-seen order). `xcp_set_events` still overrides that list.
 - Symbol record: name pointer, event pointer (empty for calibrations), kind (1 measurement, 2 calibration),
   type tag (0 = unknown), size u16, address pointer. Pointer width follows the ELF class. The host tool

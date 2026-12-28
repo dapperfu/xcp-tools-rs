@@ -2,7 +2,8 @@
  *
  * The linker provides __start_xcp_symbols and __stop_xcp_symbols when any
  * translation unit emits section xcp_symbols. Both symbols are weak so an
- * image with no annotations still links.
+ * image with no annotations still links. For Windows, where a weak symbol
+ * needs a definition, this file adds a record of its own, without a name.
  */
 #include <string.h>
 #include "xcp.h"
@@ -10,6 +11,13 @@
 #if defined(__GNUC__)
 extern const xcp_symbol_t __start_xcp_symbols[] __attribute__((weak));
 extern const xcp_symbol_t __stop_xcp_symbols[] __attribute__((weak));
+#ifdef _WIN32
+static const xcp_symbol_t xcp_no_name
+    __attribute__((section("xcp_symbols"), used, aligned(sizeof(void *)))) = { 0 };
+#define OWN_RECORDS 1
+#else
+#define OWN_RECORDS 0
+#endif
 #else
 static const xcp_symbol_t xcp_no_syms[1];
 #define __start_xcp_symbols xcp_no_syms
@@ -23,7 +31,7 @@ uint16_t xcp_symbol_count(void)
 #if defined(__GNUC__)
     if (!__start_xcp_symbols || !__stop_xcp_symbols || &__stop_xcp_symbols[0] < &__start_xcp_symbols[0])
         return 0;
-    return (uint16_t)(__stop_xcp_symbols - __start_xcp_symbols);
+    return (uint16_t)(__stop_xcp_symbols - __start_xcp_symbols - OWN_RECORDS);
 #else
     return 0;
 #endif

@@ -102,8 +102,8 @@ int xcp_socketcand_init(const char *ifname, uint32_t cmd_id, uint32_t res_id);
 int xcp_socketcand_poll(int timeout_ms);  /* <0 when the connection is lost */
 void xcp_socketcand_close(void);
 
-/* ---- POSIX TCP+UDP transport (hosts) ------------------------------------ */
-#if (defined(__unix__) || defined(__APPLE__)) && !defined(ARDUINO)
+/* ---- TCP+UDP transport (hosts: Unix and Windows) ------------------------ */
+#if (defined(__unix__) || defined(__APPLE__) || defined(_WIN32)) && !defined(ARDUINO)
 int xcp_posix_init(uint16_t port);       /* calls xcp_init(); 0 on success */
 int xcp_posix_poll(int timeout_ms);      /* service sockets; <0 on fatal error */
 void xcp_posix_close(void);

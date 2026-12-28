@@ -13,6 +13,7 @@
 #include <winsock2.h>
 #include <ws2tcpip.h>
 typedef SOCKET xcp_sock_t;
+typedef int xcp_sock_len_t;     /* length argument of send() */
 #define XCP_NO_SOCK INVALID_SOCKET
 #define xcp_sock_poll(fds, n, ms) WSAPoll((fds), (ULONG)(n), (ms))
 #define xcp_sock_close closesocket
@@ -47,6 +48,7 @@ static inline void xcp_sock_nonblock(xcp_sock_t s)
 #include <netinet/tcp.h>
 #include <sys/socket.h>
 typedef int xcp_sock_t;
+typedef size_t xcp_sock_len_t;
 #define XCP_NO_SOCK (-1)
 #define xcp_sock_poll(fds, n, ms) poll((fds), (nfds_t)(n), (ms))
 #define xcp_sock_close close

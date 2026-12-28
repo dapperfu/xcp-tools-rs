@@ -1,4 +1,4 @@
-/* XCP demo ECU for Linux/macOS: TCP + UDP on port 5555 (or argv[1]).
+/* XCP demo ECU for Linux, macOS and Windows: TCP + UDP on port 5555 (or argv[1]).
  *
  * Measurement:  demo_counter (uint32), demo_sine (float)
  * Calibration:  demo_gain (float), demo_enable (uint8)
@@ -12,12 +12,42 @@
 #include <stdlib.h>
 #include <time.h>
 #include "xcp.h"
+#ifdef _WIN32
+#include <windows.h>
+#include <timeapi.h>
+#endif
 
 volatile uint32_t XCP_MEAS(demo_counter, "10ms");
 volatile float XCP_MEAS(demo_sine, "10ms");
 volatile float XCP_CAL(demo_gain);
 volatile uint8_t XCP_CAL(demo_enable);
 
+#ifdef _WIN32
+/* The image has its section table: all of it is readable, and what the table
+ * calls writable may be written. */
+extern const char __ImageBase[];
+
+int demo_mem_ok(const void *p, unsigned long len, int write)
+{
+    const char *base = __ImageBase;
+    const IMAGE_NT_HEADERS *nt =
+        (const IMAGE_NT_HEADERS *)(base + ((const IMAGE_DOS_HEADER *)base)->e_lfanew);
+    const IMAGE_SECTION_HEADER *s = IMAGE_FIRST_SECTION(nt);
+    uintptr_t at = (uintptr_t)p - (uintptr_t)base;
+
+    if ((uintptr_t)p < (uintptr_t)base)
+        return 0;
+    if (!write)
+        return at <= nt->OptionalHeader.SizeOfImage && len <= nt->OptionalHeader.SizeOfImage - at;
+    for (int i = 0; i < nt->FileHeader.NumberOfSections; i++, s++) {
+        if ((s->Characteristics & IMAGE_SCN_MEM_WRITE) && at >= s->VirtualAddress &&
+            at - s->VirtualAddress <= s->Misc.VirtualSize &&
+            len <= s->Misc.VirtualSize - (at - s->VirtualAddress))
+            return 1;
+    }
+    return 0;
+}
+#else
 extern char __executable_start[], etext[], end[];
 
 int demo_mem_ok(const void *p, unsigned long len, int write)
@@ -26,6 +56,7 @@ int demo_mem_ok(const void *p, unsigned long len, int write)
     const char *lo = write ? etext : __executable_start;
     return a >= lo && a <= end && len <= (unsigned long)(end - a);
 }
+#endif
 
 static const xcp_event_desc_t events[] = {
     { "10ms", 10, 6 },
@@ -51,10 +82,13 @@ int main(int argc, char **argv)
     int64_t next;
     uint32_t tick = 0;
 
+#ifdef _WIN32
+    timeBeginPeriod(1);  /* waits are rounded up to 15.6 ms otherwise */
+#endif
     demo_gain = 1.0f;
     demo_enable = 1;
     if (xcp_posix_init(port) != 0) {
-        perror("xcp_posix_init");
+        fprintf(stderr, "xcp_demo: cannot listen on port %u\n", port);
         return 1;
     }
     xcp_set_events(events, 2);

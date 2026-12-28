@@ -1,22 +1,21 @@
 #!/usr/bin/env python3
-"""Host test: starts build/xcp_demo on a private port and exercises
+"""Host test: starts the demo ECU on a private port and exercises
 CONNECT, UPLOAD/DOWNLOAD and a DAQ run over TCP and UDP.
 
-XCP_DEMO names another demo ECU with the same variables, for example the
-Rust one (server-reference/rust); its addresses then come from nm instead of the
-linker map."""
-import os, re, socket, struct, subprocess, sys, time
+usage: test_demo.py <xcp_demo> [<xcp_demo.map>]
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-DEMO = os.environ.get("XCP_DEMO") or os.path.join(HERE, "..", "build", "xcp_demo")
-MAP = None if os.environ.get("XCP_DEMO") else os.path.join(HERE, "..", "build", "xcp_demo.map")
+The addresses of the variables come from the linker map. Without one, as for
+the Rust demo ECU (server-reference/rust), they are those the program prints."""
+import re, socket, struct, subprocess, sys, time
+
+DEMO = sys.argv[1]
+MAP = sys.argv[2] if len(sys.argv) > 2 else None
 PORT = 15555
 
 
 def map_addr(name):
     if MAP is None:
-        txt = subprocess.run(["nm", DEMO], check=True, capture_output=True, text=True).stdout
-        m = re.search(r"^([0-9a-f]+) \S %s$" % re.escape(name), txt, re.M)
+        m = re.search(r"^\s+%s\s+@ (?:0x)?([0-9a-fA-F]+)$" % re.escape(name), PRINTED, re.M)
     else:
         txt = open(MAP).read()
         m = re.search(r"^\s+(0x[0-9a-f]+)\s+%s$" % re.escape(name), txt, re.M)
@@ -176,9 +175,11 @@ def run(link_cls, name):
 
 
 def main():
-    p = subprocess.Popen([DEMO, str(PORT)], stdout=subprocess.DEVNULL)
+    global PRINTED
+    p = subprocess.Popen([DEMO, str(PORT)], stdout=subprocess.PIPE, text=True)
     try:
-        time.sleep(0.3)
+        # A title and the four variables, printed once the ECU listens.
+        PRINTED = "".join(p.stdout.readline() for _ in range(5))
         run(Tcp, "TCP")
         run(Udp, "UDP")
         assert p.poll() is None, "demo died"

@@ -15,16 +15,23 @@ if(WIN32)
 endif()
 target_compile_options(xcp PRIVATE -Wall -Wextra -Wpedantic -Wshadow -Wconversion)
 
-if(UNIX)
+# On Windows: addresses below 4 GiB that stay as linked, for the same reason as
+# -no-pie, and -static for programs without DLLs.
+if(MINGW)
+  set(XCP_HOST_LINK -static
+    -Wl,--image-base,0x400000,--disable-dynamicbase,--disable-high-entropy-va)
+  set(XCP_HOST_LIBS winmm ws2_32)
+endif()
+
+if(UNIX OR MINGW)
   # Host demo ECU. Non-PIE so symbol addresses fit XCP's 32-bit address and
   # match the .map/ELF; -fdata-sections gives every variable its own map line
   # (address + size); -g keeps DWARF types for A2L generation.
   target_include_directories(xcp PUBLIC examples/posix_demo)
   add_executable(xcp_demo examples/posix_demo/main.c)
   target_compile_options(xcp_demo PRIVATE -g -fno-pie -fdata-sections -Wall -Wextra)
-  target_link_options(xcp_demo PRIVATE -no-pie -Wl,-Map,${CMAKE_BINARY_DIR}/xcp_demo.map)
-  target_link_libraries(xcp_demo PRIVATE xcp m)
-
+  target_link_options(xcp_demo PRIVATE -no-pie ${XCP_HOST_LINK} -Wl,-Map,${CMAKE_BINARY_DIR}/xcp_demo.map)
+  target_link_libraries(xcp_demo PRIVATE xcp m ${XCP_HOST_LIBS})
 endif()
 
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux" OR MINGW)
@@ -33,26 +40,23 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux" OR MINGW)
   target_include_directories(xcp_demo_can PRIVATE src)
   target_compile_definitions(xcp_demo_can PRIVATE XCP_MAX_CTO=8 XCP_MAX_DTO=8 XCP_ENABLE_TIMESTAMP=1)
   target_compile_options(xcp_demo_can PRIVATE -g -fno-pie -fdata-sections -Wall -Wextra)
-  target_link_options(xcp_demo_can PRIVATE -no-pie -Wl,-Map,${CMAKE_BINARY_DIR}/xcp_demo_can.map)
-  if(MINGW)
-    # Addresses below 4 GiB, as above; -static for a program without DLLs.
-    target_link_options(xcp_demo_can PRIVATE -static
-      -Wl,--image-base,0x400000,--disable-dynamicbase,--disable-high-entropy-va)
-    target_link_libraries(xcp_demo_can PRIVATE ws2_32)
-  endif()
+  target_link_options(xcp_demo_can PRIVATE -no-pie ${XCP_HOST_LINK} -Wl,-Map,${CMAKE_BINARY_DIR}/xcp_demo_can.map)
+  target_link_libraries(xcp_demo_can PRIVATE ${XCP_HOST_LIBS})
 endif()
 
 # Tests: `ctest --test-dir build`
 enable_testing()
-if(UNIX)
+if(UNIX OR MINGW)
   add_executable(test_core tests/test_core.c src/xcp_core.c src/xcp_symbols.c src/xcp_socketcan.c)
   target_include_directories(test_core PRIVATE src)
   target_compile_definitions(test_core PRIVATE
     XCP_CFG_HEADER="${CMAKE_SOURCE_DIR}/tests/test_cfg.h")
+  target_link_options(test_core PRIVATE ${XCP_HOST_LINK})
   add_test(NAME core COMMAND test_core)
   find_package(Python3 COMPONENTS Interpreter)
   if(Python3_FOUND)
-    add_test(NAME demo COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/test_demo.py)
+    add_test(NAME demo COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/test_demo.py
+      $<TARGET_FILE:xcp_demo> ${CMAKE_BINARY_DIR}/xcp_demo.map)
   endif()
 endif()
 if(TARGET xcp_demo_can)
