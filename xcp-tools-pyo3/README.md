@@ -2,7 +2,7 @@
 
 Python bindings to the Rust XCP master of xcp-tooling. The crates under
 [`../client`](../client) do the work: `xcp-proto` speaks XCP (CONNECT,
-UPLOAD, DOWNLOAD, dynamic DAQ) over TCP, UDP, SocketCAN or a serial line,
+UPLOAD, DOWNLOAD, dynamic DAQ) over TCP, UDP, CAN or a serial line,
 and `xcp-a2l` reads the A2L file. This package wraps them with
 [PyO3](https://pyo3.rs) and adds a small Python layer to read, write and
 measure objects by their A2L names.
@@ -29,6 +29,19 @@ python3 -m venv .venv
 .venv/bin/pip install maturin pytest
 VIRTUAL_ENV=$PWD/.venv .venv/bin/maturin develop --release
 ```
+
+In PowerShell on Windows:
+
+```powershell
+py -m venv .venv
+.venv\Scripts\pip install maturin pytest
+.venv\Scripts\activate
+maturin develop --release
+```
+
+Python and Rust must have the same width: with a 32-bit Python, first run
+`rustup target add i686-pc-windows-msvc` and add
+`--target i686-pc-windows-msvc`.
 
 `maturin develop` builds the extension and installs the package editable
 into the venv. Set `VIRTUAL_ENV` as shown if your shell already has another
@@ -108,6 +121,8 @@ a real bus. The harness acts as the hardware around the MCU:
 The machine runs free, not in lockstep, so XCP commands are answered at any
 time. The harness reads the LEDs at the pins, independently of what the
 firmware writes into `red_led`, so a test can check one against the other.
+
+It needs Linux: QEMU on Windows cannot join a CAN interface yet.
 
 Paths come from the environment, with defaults for this workstation:
 
