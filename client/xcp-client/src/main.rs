@@ -1407,6 +1407,7 @@ fn record_path(app: &XcpApp) -> String {
 fn default_target(kind: &str) -> &'static str {
     match kind {
         "TCP" | "Simulator" => "127.0.0.1:5555",
+        "Serial" if cfg!(windows) => "COM3",
         "Serial" => "/dev/ttyUSB0",
         // On Windows can0 of vcan-rs is a real bus; start on the virtual one.
         "SocketCAN" if cfg!(windows) => "vcan0",
@@ -1417,7 +1418,8 @@ fn default_target(kind: &str) -> &'static str {
 
 /// Devices present on this host for the selected transport, sorted by name.
 /// SocketCAN lists every CAN-type netdev (ARPHRD_CAN = 280), vcan included;
-/// Serial lists USB, ACM and on-board UART tty nodes.
+/// Windows has no such list, so the name is typed there. Serial lists USB, ACM
+/// and on-board UART tty nodes, or the COM ports.
 fn list_devices(kind: &str) -> Vec<String> {
     let mut out: Vec<String> = match kind {
         "SocketCAN" => std::fs::read_dir("/sys/class/net")
@@ -1429,6 +1431,9 @@ fn list_devices(kind: &str) -> Vec<String> {
             })
             .map(|e| e.file_name().to_string_lossy().into_owned())
             .collect(),
+        #[cfg(windows)]
+        "Serial" => xcp_proto::transport::list_serial_ports(),
+        #[cfg(not(windows))]
         "Serial" => std::fs::read_dir("/dev")
             .into_iter()
             .flatten()
