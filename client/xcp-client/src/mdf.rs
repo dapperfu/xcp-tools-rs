@@ -114,13 +114,13 @@ impl MdfWriter {
             let value_cn = time_cn + 160;
             let tx_base = value_cn + 160;
             let mut texts = Vec::new();
-            let name_tx = tx_base + tx(&mut texts, &s.name) as u64;
-            let time_tx = tx_base + tx(&mut texts, "time") as u64;
-            let s_tx = tx_base + tx(&mut texts, "s") as u64;
+            let name_tx = tx_base + tx(&mut texts, &s.name);
+            let time_tx = tx_base + tx(&mut texts, "time");
+            let s_tx = tx_base + tx(&mut texts, "s");
             let unit_tx = if s.unit.is_empty() {
                 0
             } else {
-                tx_base + tx(&mut texts, &s.unit) as u64
+                tx_base + tx(&mut texts, &s.unit)
             };
             let next = tx_base + texts.len() as u64;
             let last = i + 1 == signals.len();

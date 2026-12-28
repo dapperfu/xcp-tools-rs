@@ -151,7 +151,12 @@ impl Session {
     fn stem(&self) -> String {
         self.path.as_ref().map_or_else(
             || "demo".to_string(),
-            |p| p.file_stem().unwrap_or_default().to_string_lossy().into_owned(),
+            |p| {
+                p.file_stem()
+                    .unwrap_or_default()
+                    .to_string_lossy()
+                    .into_owned()
+            },
         )
     }
 
@@ -765,7 +770,9 @@ fn toolbar(ui: &mut egui::Ui, app: &mut XcpApp) {
                             }
                         } else if ui
                             .button("▶ Start DAQ")
-                            .on_hover_text("Start DAQ on every connected server with signals selected")
+                            .on_hover_text(
+                                "Start DAQ on every connected server with signals selected",
+                            )
                             .clicked()
                         {
                             for s in &app.sessions {
@@ -866,7 +873,11 @@ fn measure_ui(ui: &mut egui::Ui, app: &mut XcpApp) {
         }
         if s.axes.len() != n {
             // Signals preselected from the command line start on Left 1.
-            s.axes = s.selected.iter().map(|on| [*on, false, false, false]).collect();
+            s.axes = s
+                .selected
+                .iter()
+                .map(|on| [*on, false, false, false])
+                .collect();
         }
     }
     let before: Vec<Vec<bool>> = app.sessions.iter().map(|s| s.selected.clone()).collect();
@@ -920,9 +931,21 @@ fn measure_controls(ui: &mut egui::Ui, app: &mut XcpApp) {
         ui.horizontal(|ui| {
             ui.label("Zoom:");
             for (mode, text, tip) in [
-                (ZoomMode::Box, "⬚ Box", "Drag a rectangle to zoom time and value"),
-                (ZoomMode::Horizontal, "↔ Time", "Drag to zoom the time axis only"),
-                (ZoomMode::Vertical, "↕ Value", "Drag to zoom the value axis only"),
+                (
+                    ZoomMode::Box,
+                    "⬚ Box",
+                    "Drag a rectangle to zoom time and value",
+                ),
+                (
+                    ZoomMode::Horizontal,
+                    "↔ Time",
+                    "Drag to zoom the time axis only",
+                ),
+                (
+                    ZoomMode::Vertical,
+                    "↕ Value",
+                    "Drag to zoom the value axis only",
+                ),
                 (ZoomMode::Pan, "✋ Pan", "Drag to pan"),
             ] {
                 ui.selectable_value(&mut app.zoom, mode, text)
@@ -980,12 +1003,20 @@ fn channel_table(ui: &mut egui::Ui, app: &mut XcpApp, modules: &[(usize, Module)
     let total: usize = modules.iter().map(|(_, m)| m.measurements.len()).sum();
     ui.horizontal_wrapped(|ui| {
         ui.label("Signals:");
-        if ui.button("All").on_hover_text("Acquire every signal").clicked() {
+        if ui
+            .button("All")
+            .on_hover_text("Acquire every signal")
+            .clicked()
+        {
             for s in &mut app.sessions {
                 s.selected.fill(true);
             }
         }
-        if ui.button("None").on_hover_text("Clear every signal and axis").clicked() {
+        if ui
+            .button("None")
+            .on_hover_text("Clear every signal and axis")
+            .clicked()
+        {
             for s in &mut app.sessions {
                 s.selected.fill(false);
                 s.axes.fill([false; 4]);
@@ -1066,7 +1097,9 @@ fn measure_plot(ui: &mut egui::Ui, app: &mut XcpApp, modules: &[(usize, Module)]
         let stem = s.stem();
         let g = s.shared.lock().unwrap();
         for (i, m) in module.measurements.iter().enumerate() {
-            let Some(pts) = g.samples.get(&i) else { continue };
+            let Some(pts) = g.samples.get(&i) else {
+                continue;
+            };
             for (a, (short, _)) in AXES.iter().enumerate() {
                 if s.axes[i][a] {
                     lines.push((a, format!("{stem}:{} [{short}]", m.name), pts.clone()));
@@ -1128,14 +1161,22 @@ fn measure_plot(ui: &mut egui::Ui, app: &mut XcpApp, modules: &[(usize, Module)]
         .custom_y_axes(hints)
         .label_formatter(move |pos| {
             let (name, p) = match pos {
-                egui_plot::HoverPosition::NearDataPoint { plot_name, position, .. } => {
-                    (*plot_name, *position)
-                }
+                egui_plot::HoverPosition::NearDataPoint {
+                    plot_name,
+                    position,
+                    ..
+                } => (*plot_name, *position),
                 egui_plot::HoverPosition::Elsewhere { position } => ("", *position),
             };
-            let a = AXES.iter().position(|(s, _)| name.ends_with(&format!("[{s}]")))?;
+            let a = AXES
+                .iter()
+                .position(|(s, _)| name.ends_with(&format!("[{s}]")))?;
             let (lo, hi) = hover_ranges[a];
-            Some(format!("{name}\nt = {:.3} s\n{:.4}", p.x, lo + p.y * (hi - lo)))
+            Some(format!(
+                "{name}\nt = {:.3} s\n{:.4}",
+                p.x,
+                lo + p.y * (hi - lo)
+            ))
         })
         .allow_boxed_zoom(false)
         .allow_drag(zoom == ZoomMode::Pan)
@@ -1152,7 +1193,10 @@ fn measure_plot(ui: &mut egui::Ui, app: &mut XcpApp, modules: &[(usize, Module)]
     let shown = plot_cfg.show(ui, |plot| {
         for (a, name, pts) in lines {
             let (lo, hi) = ranges[a];
-            let norm: Vec<[f64; 2]> = pts.iter().map(|p| [p[0], (p[1] - lo) / (hi - lo)]).collect();
+            let norm: Vec<[f64; 2]> = pts
+                .iter()
+                .map(|p| [p[0], (p[1] - lo) / (hi - lo)])
+                .collect();
             plot.line(Line::new(name, PlotPoints::from(norm)));
         }
         if auto_scroll {

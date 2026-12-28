@@ -905,7 +905,9 @@ OUTPUT(app.elf elf32-littlearm)
         }];
         let module = module_with_events("ecu", &symbols, &["rate_1000ms".to_string()]);
         assert_eq!((module.events[0].cycle, module.events[0].unit), (100, 7));
-        assert!(module.write().contains("/begin EVENT \"rate_1000ms\" \"rate_1000ms\" 0 DAQ 0xFF 100 7 0 /end EVENT"));
+        assert!(module.write().contains(
+            "/begin EVENT \"rate_1000ms\" \"rate_1000ms\" 0 DAQ 0xFF 100 7 0 /end EVENT"
+        ));
     }
 
     #[test]

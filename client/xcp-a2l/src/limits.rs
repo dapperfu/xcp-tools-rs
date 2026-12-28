@@ -30,7 +30,7 @@ pub fn read_limits(file: &object::File) -> Result<Vec<Limit>, String> {
         return Ok(Vec::new());
     };
     let size = sym.size() as usize;
-    if size == 0 || size % ENTRY != 0 {
+    if size == 0 || !size.is_multiple_of(ENTRY) {
         return Err(format!(
             "{TABLE}: {size} bytes is not a whole number of {ENTRY}-byte entries"
         ));
@@ -45,19 +45,18 @@ pub fn read_limits(file: &object::File) -> Result<Vec<Limit>, String> {
     if let Some(count_sym) = file
         .symbols()
         .find(|s| !s.is_undefined() && s.name() == Ok(COUNT))
+        && let Some(raw) = symbol_bytes(file, &count_sym, 2)
     {
-        if let Some(raw) = symbol_bytes(file, &count_sym, 2) {
-            let n = if little {
-                u16::from_le_bytes([raw[0], raw[1]])
-            } else {
-                u16::from_be_bytes([raw[0], raw[1]])
-            } as usize;
-            if n != out.len() {
-                return Err(format!(
-                    "{COUNT} is {n} and {TABLE} has {} entries",
-                    out.len()
-                ));
-            }
+        let n = if little {
+            u16::from_le_bytes([raw[0], raw[1]])
+        } else {
+            u16::from_be_bytes([raw[0], raw[1]])
+        } as usize;
+        if n != out.len() {
+            return Err(format!(
+                "{COUNT} is {n} and {TABLE} has {} entries",
+                out.len()
+            ));
         }
     }
     Ok(out)
