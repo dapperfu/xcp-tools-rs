@@ -64,7 +64,10 @@ fn expand(item: ItemStatic, event: Option<Expr>) -> TokenStream {
             static mut #ident: #ty = #expr;
 
             #[used]
-            #[unsafe(link_section = "xcp_symbols")]
+            #[cfg_attr(not(target_env = "msvc"), unsafe(link_section = "xcp_symbols"))]
+            // The Microsoft linker sorts by what follows the $ and drops it;
+            // `symbols()` has the bounds in $a and $z.
+            #[cfg_attr(target_env = "msvc", unsafe(link_section = "xcp_symbols$m"))]
             static RECORD: ::xcp_server::Symbol = ::xcp_server::Symbol::new(
                 #c_name,
                 #event,

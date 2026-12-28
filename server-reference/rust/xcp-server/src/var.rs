@@ -193,6 +193,7 @@ impl Symbol {
 ///
 /// A program that calls this must annotate at least one variable: without a
 /// record the linker does not define the section's bounds.
+#[cfg(not(target_env = "msvc"))]
 #[inline(always)]
 pub fn symbols() -> &'static [Symbol] {
     unsafe extern "C" {
@@ -204,6 +205,32 @@ pub fn symbols() -> &'static [Symbol] {
     unsafe {
         let start = &raw const __start_xcp_symbols;
         let stop = &raw const __stop_xcp_symbols;
+        core::slice::from_raw_parts(start, stop.offset_from(start) as usize)
+    }
+}
+
+/// The records of all annotated variables of the program
+/// (`xcp_symbol_count()` of the C server is `symbols().len()`).
+#[cfg(target_env = "msvc")]
+pub fn symbols() -> &'static [Symbol] {
+    /// Marks a bound; `xcp-a2l` passes over a record without a name.
+    const BOUND: Symbol = Symbol {
+        name: core::ptr::null(),
+        event: core::ptr::null(),
+        kind: 0,
+        type_tag: 0,
+        size: 0,
+        addr: core::ptr::null(),
+    };
+    #[unsafe(link_section = "xcp_symbols$a")]
+    static START: Symbol = BOUND;
+    #[unsafe(link_section = "xcp_symbols$z")]
+    static STOP: Symbol = BOUND;
+    // SAFETY: the linker puts the records, all of them in xcp_symbols$m,
+    // between the two bounds.
+    unsafe {
+        let start = (&raw const START).add(1);
+        let stop = &raw const STOP;
         core::slice::from_raw_parts(start, stop.offset_from(start) as usize)
     }
 }
