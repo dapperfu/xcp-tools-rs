@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 
 import xcp_tools
-from xcp_tools import A2l, decode, encode
+from xcp_tools import A2l, decode, encode, sil
 
 A2L_TEXT = """ASAP2_VERSION 1 71
 /begin PROJECT P ""
@@ -82,3 +82,14 @@ def test_led_blink_a2l():
     assert {c["name"] for c in a.characteristics()} == {
         f"{c}_{k}" for c in ("red", "green", "blue") for k in ("rate", "enabled")}
     assert a.get("potentiometer")["datatype"] == "UWORD"
+
+
+@pytest.mark.parametrize("can_if, target", [
+    ("vcan0", ("vcan0", "127.0.0.1", 29537)),
+    ("can1@pi", ("can1", "pi", 29537)),
+    ("can1@pi:29536", ("can1", "pi", 29536)),
+    ("can1@[::1]:29536", ("can1", "::1", 29536)),
+    ("vcan0@vcan-rs (can://127.0.0.1:29637)", ("vcan0", "127.0.0.1", 29637)),
+])
+def test_sil_socketcand_target(can_if, target):
+    assert sil._socketcand_target(can_if) == target
