@@ -16,19 +16,25 @@ PROJECT = Path(os.environ.get(
 CAN_IF = os.environ.get("XCP_CAN_IF", "vcan0")
 
 
+def _find_can():
+    if os.name == "nt" or "@" in CAN_IF:
+        _, host, port = sil._socketcand_target(CAN_IF)
+        socket.create_connection((host, port), timeout=2).close()
+    else:
+        socket.if_nametoindex(CAN_IF)
+
+
 def _available():
-    if os.name == "nt":
-        return False  # see SilBoard.start
     try:
         sil.find_qemu()
-        socket.if_nametoindex(CAN_IF)
+        _find_can()
     except (FileNotFoundError, OSError):
         return False
     qsrc = Path(os.environ.get("E200_QEMU_SRC", sil.DEFAULT_QEMU_SRC))
     return (PROJECT / "LED_Blink_XCP_MPC5744P.elf").exists() and (qsrc / "scripts/e200_sil.py").exists()
 
 
-pytestmark = pytest.mark.skipif(not _available(), reason="e200 QEMU, its source or vcan0 missing")
+pytestmark = pytest.mark.skipif(not _available(), reason="e200 QEMU, its source, the image or the CAN interface missing")
 
 
 @pytest.fixture(scope="module")
