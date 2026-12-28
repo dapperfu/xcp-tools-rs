@@ -40,7 +40,7 @@ hardware.
 ## Building
 
 The top-level `Makefile` runs the build and housekeeping tasks; `make` alone
-lists them. It needs CMake and a C compiler for the server (Linux) and Rust
+lists them. It needs CMake and a C compiler for the server (on Windows from MSYS2, see below) and Rust
 1.95 or newer for the client tools and the Rust server.
 
 | Command | Result |
