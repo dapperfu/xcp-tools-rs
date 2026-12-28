@@ -58,7 +58,7 @@ void loop()  { XCP_POLL(); XCP_EVENT("10ms"); }</code></pre>
     <tr><td>ESP32</td><td>TCP</td><td><code>examples/ESP32Tcp</code></td></tr>
     <tr><td>FreeRTOS</td><td>any byte stream</td><td><code>XCP_BEGIN_RTOS(io, stack, priority)</code> starts a service task</td></tr>
     <tr><td>Bare metal</td><td>your driver</td><td><code>examples/baremetal</code></td></tr>
-    <tr><td>POSIX</td><td>TCP and UDP</td><td><code>XCP_BEGIN_TCP(port)</code>, <code>XCP_POLL()</code></td></tr>
+    <tr><td>POSIX, Windows</td><td>TCP and UDP</td><td><code>XCP_BEGIN_TCP(port)</code>, <code>XCP_POLL()</code></td></tr>
     <tr><td>Linux SocketCAN</td><td>CAN, ids 0x7E0 / 0x7E1</td><td><code>xcp_socketcan_init(ifname, cmd_id, res_id)</code></td></tr>
     <tr><td>Linux, Windows: socketcand, such as vcan-rs</td><td>CAN, ids 0x7E0 / 0x7E1</td><td><code>xcp_socketcand_init(ifname, cmd_id, res_id)</code></td></tr>
   </table>
