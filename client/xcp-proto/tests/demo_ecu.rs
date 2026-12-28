@@ -2,8 +2,9 @@
 //! server's `posix_demo`, which have the same variables.
 //!
 //! Set `XCP_DEMO` to the program; without it the test does nothing. The
-//! addresses of the variables are read from the program with `nm`.
+//! addresses of the variables are those the program prints when it starts.
 
+use std::io::{BufRead, BufReader};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 use xcp_proto::{TcpTransport, XcpError, XcpMaster};
@@ -19,12 +20,14 @@ impl Drop for Ecu {
     }
 }
 
-fn address(nm: &str, name: &str) -> u32 {
-    let line = nm
-        .lines()
-        .find(|l| l.split_whitespace().nth(2) == Some(name))
-        .unwrap_or_else(|| panic!("{name} is not in the program"));
-    u32::from_str_radix(line.split_whitespace().next().unwrap(), 16).unwrap()
+/// The address in a line `  demo_gain    @ 0x404010`.
+fn address(printed: &[String], name: &str) -> u32 {
+    let line = printed
+        .iter()
+        .find(|l| l.split_whitespace().next() == Some(name))
+        .unwrap_or_else(|| panic!("the program does not print {name}"));
+    let hex = line.split_whitespace().last().unwrap();
+    u32::from_str_radix(hex.trim_start_matches("0x"), 16).unwrap()
 }
 
 fn rejected(result: Result<impl std::fmt::Debug, XcpError>) -> u8 {
@@ -40,16 +43,17 @@ fn master_against_the_demo_ecu() {
         eprintln!("XCP_DEMO is not set: nothing tested");
         return;
     };
-    let nm = Command::new("nm").arg(&demo).output().expect("run nm");
-    let nm = String::from_utf8(nm.stdout).unwrap();
-    let (counter, gain) = (address(&nm, "demo_counter"), address(&nm, "demo_gain"));
-    let (sine, enable) = (address(&nm, "demo_sine"), address(&nm, "demo_enable"));
-
-    let _ecu = Ecu(Command::new(&demo)
+    let mut ecu = Ecu(Command::new(&demo)
         .arg(PORT.to_string())
-        .stdout(Stdio::null())
+        .stdout(Stdio::piped())
         .spawn()
         .expect("start the demo ECU"));
+    // A title and the four variables.
+    let mut output = BufReader::new(ecu.0.stdout.take().unwrap()).lines();
+    let printed: Vec<String> = output.by_ref().take(5).map(|l| l.unwrap()).collect();
+    let at = |name| address(&printed, name);
+    let (counter, gain) = (at("demo_counter"), at("demo_gain"));
+    let (sine, enable) = (at("demo_sine"), at("demo_enable"));
     let deadline = Instant::now() + Duration::from_secs(5);
     let transport = loop {
         match TcpTransport::connect(&format!("127.0.0.1:{PORT}"), Duration::from_secs(1)) {
