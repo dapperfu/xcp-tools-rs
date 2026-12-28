@@ -31,8 +31,10 @@ fn main() -> std::io::Result<()> {
             "Usage: can_demo [ifname]
 
 Arguments:
-  ifname       CAN interface: SocketCAN on Linux, vcan-rs on Windows, or
-               vcan0@host:port for a socketcand server (default: vcan0)
+  ifname       CAN interface: SocketCAN on Linux, vcan-rs on Windows,
+               vcan0@host:port for a socketcand server, or vector1 and
+               vector2 for the virtual CAN channels of Vector's driver
+               (Windows; for CANape) (default: vcan0)
 
 Options:
   -h, --help   show this help"
