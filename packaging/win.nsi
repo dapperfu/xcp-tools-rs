@@ -1,6 +1,6 @@
 ; Self-extracting installer of the Windows host tools, built by packaging/win.sh
-; (`make win`), which defines VERSION, BIN_DIR, DEMO_DIR, ROOT
-; and OUT.
+; (`make win`), which defines VERSION, BIN_DIR, DEMO_DIR, ROOT and
+; OUT.
 ;
 ; The target is the e200 toolchain's own folder. Everything here is added beside
 ; the toolchain, and the uninstaller names each file it removes: neither may
@@ -10,6 +10,8 @@
 
 Unicode true
 SetCompressor /SOLID lzma
+; Large enough to find the tools again inside xcp-gui.exe.
+SetCompressorDictSize 64
 !include MUI2.nsh
 
 !define UNINSTALL_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\xcp-tools"
@@ -42,8 +44,8 @@ Section "Install"
   File "${BIN_DIR}\xcp-a2l.exe"
   File "${BIN_DIR}\xcp-client.exe"
   File "${BIN_DIR}\xcp-gui.exe"
-  File "${DEMO_DIR}\xcp_demo_c.exe"
-  File "${DEMO_DIR}\xcp-demo-rust.exe"
+  File "${BIN_DIR}\xcp_demo_c.exe"
+  File "${BIN_DIR}\xcp-demo-rust.exe"
   SetOutPath "$INSTDIR\share\xcp-tools"
   File "${ROOT}\LICENSE"
   SetOutPath "$INSTDIR\share\xcp-tools\examples"

@@ -59,10 +59,12 @@ SIGNALS      := $(RUST_DIR)/target/release/examples/signals_can$(EXE)
 SIGNALS_A2L  := $(RUST_DIR)/xcp-server/examples/signals_can.a2l
 CAN_IF       ?= vcan0
 CLIENT_DIR   := client
+GUI_BUNDLE   := $(CLIENT_DIR)/target/bundle
+GUI_FILES    := $(A2L_TOOL) $(CLIENT_DIR)/target/release/xcp-client$(EXE) $(DEMO_C_BIN) $(DEMO_R_BIN)
 
 .DEFAULT_GOAL := help
 
-.PHONY: a2l-tool help all build server server-rust client test test-server \
+.PHONY: a2l-tool gui help all build server server-rust client test test-server \
         test-server-rust test-client test-demo demo demo-rust signals demo-signals vcan run run-gui run-demo-c run-demo-rust run-client-c run-client-rust demo-c demo-rust-server test-demo install uninstall deb deb-install deb-rpi win setup \
         fmt fmt-check lint check submodules clean
 
@@ -75,7 +77,7 @@ help: ## List the targets
 
 all: build ## The same as build
 
-build: server server-rust client ## Build both servers and the client tools
+build: server server-rust client gui ## Build both servers, the client tools and the GUI
 
 server: ## Build the C server, its tests and the demo ECU (server-reference/c/build)
 	$(CMAKE) -S $(SERVER_DIR) -B $(SERVER_BUILD) -DCMAKE_BUILD_TYPE=$(BUILD_TYPE)
@@ -84,8 +86,16 @@ server: ## Build the C server, its tests and the demo ECU (server-reference/c/bu
 server-rust: ## Build the Rust server and its demo ECUs (server-reference/rust/target/release)
 	cd $(RUST_DIR) && $(CARGO) build --release --all-features --examples
 
-client: ## Build the Rust client tools, optimised (client/target/release)
-	cd $(CLIENT_DIR) && $(CARGO) build --release --workspace
+client: ## Build xcp-a2l and xcp-client, optimised (client/target/release)
+	cd $(CLIENT_DIR) && $(CARGO) build --release --workspace --exclude xcp-gui
+
+# An unchanged file is not copied again, so that it does not rebuild the GUI.
+gui: client demo-c demo-rust-server ## Build xcp-gui with all the tools inside it, as one program
+	mkdir -p $(GUI_BUNDLE)
+	put() { cmp -s "$$1" "$(GUI_BUNDLE)/$$2" || cp "$$1" "$(GUI_BUNDLE)/$$2"; }; \
+	for tool in $(GUI_FILES); do put $$tool $$(basename $$tool) || exit 1; done; \
+	put $(DEMO_C_A2L) xcp_demo_c.a2l && put $(DEMO_R_A2L) xcp-demo-rust.a2l
+	cd $(CLIENT_DIR) && XCP_GUI_BUNDLE='$(call native,$(GUI_BUNDLE))' $(CARGO) build --release -p xcp-gui
 
 ########################################################################
 # Test
@@ -164,13 +174,13 @@ run-client-c: ## Run xcp-client on CAN_IF against the C demo server (server-c/cl
 run-client-rust: ## Run xcp-client on CAN_IF against the Rust demo server (server-rust/client.toml)
 	$(CARGO) run --release --manifest-path $(CLIENT_DIR)/Cargo.toml -p xcp-client -- --config '$(call native,server-rust/client.toml)'
 
-run-gui: client demo-c demo-rust-server ## Run the front end of all the tools (xcp-gui); BUILD=<folder> opens a build folder
-	PATH="$(abspath $(dir $(DEMO_C_BIN))):$(abspath $(dir $(DEMO_R_BIN))):$$PATH" $(CLIENT_DIR)/target/release/xcp-gui $(if $(BUILD),'$(call native,$(BUILD))')
+run-gui: gui ## Run the front end of all the tools (xcp-gui); BUILD=<folder> opens a build folder
+	$(CLIENT_DIR)/target/release/xcp-gui $(if $(BUILD),'$(call native,$(BUILD))')
 
 run: ## Run the desktop client (xcp-client); A2L=<file> loads it at startup
 	$(CARGO) run --release --manifest-path $(CLIENT_DIR)/Cargo.toml -p xcp-client -- $(if $(A2L),--a2l '$(call native,$(A2L))')
 
-install: client ## Install xcp-a2l, xcp-client and xcp-gui into PREFIX/bin (default ~/.local/bin)
+install: gui ## Install xcp-a2l, xcp-client and xcp-gui into PREFIX/bin (default ~/.local/bin)
 	install -d "$(PREFIX)/bin"
 	install -m 0755 $(CLIENT_DIR)/target/release/xcp-a2l$(EXE) "$(PREFIX)/bin/xcp-a2l$(EXE)"
 	install -m 0755 $(CLIENT_DIR)/target/release/xcp-client$(EXE) "$(PREFIX)/bin/xcp-client$(EXE)"
@@ -193,8 +203,8 @@ deb-rpi: ## Cross-build the .deb for a Raspberry Pi in Docker (RPI_ARCH=arm64|ar
 		-e RPI_ARCH=$(RPI_ARCH) -e DEB_PREFIX='$(DEB_PREFIX)' -e BUILD_TYPE=$(BUILD_TYPE) \
 		$(RPI_IMAGE) packaging/deb-rpi.sh
 
-win: ## Build a self-extracting Windows installer for C:\e200-toolchain (build/win, needs NSIS)
-	CARGO='$(CARGO)' CMAKE='$(CMAKE)' CLIENT_DIR='$(abspath $(CLIENT_DIR))' WIN_DEST='$(abspath $(WIN_DEST))' sh packaging/win.sh
+win: gui ## Build the standalone programs and an installer for C:\e200-toolchain (build/win, needs NSIS)
+	GUI_BUNDLE='$(abspath $(GUI_BUNDLE))' CLIENT_DIR='$(abspath $(CLIENT_DIR))' WIN_DEST='$(abspath $(WIN_DEST))' sh packaging/win.sh
 
 ########################################################################
 # Housekeeping
