@@ -61,6 +61,7 @@ void loop()  { XCP_POLL(); XCP_EVENT("10ms"); }</code></pre>
     <tr><td>POSIX, Windows</td><td>TCP and UDP</td><td><code>XCP_BEGIN_TCP(port)</code>, <code>XCP_POLL()</code></td></tr>
     <tr><td>Linux SocketCAN</td><td>CAN, ids 0x7E0 / 0x7E1</td><td><code>xcp_socketcan_init(ifname, cmd_id, res_id)</code></td></tr>
     <tr><td>Linux, Windows: socketcand, such as vcan-rs</td><td>CAN, ids 0x7E0 / 0x7E1</td><td><code>xcp_socketcand_init(ifname, cmd_id, res_id)</code></td></tr>
+    <tr><td>Windows: virtual channels of the Vector driver, for CANape</td><td>CAN, ids 0x7E0 / 0x7E1</td><td><code>xcp_vector_init("vector1", cmd_id, res_id)</code></td></tr>
   </table>
 </section>
 
@@ -70,7 +71,7 @@ void loop()  { XCP_POLL(); XCP_EVENT("10ms"); }</code></pre>
     <div class="card"><h3><code>xcp_core.c</code></h3><p>The protocol: commands, memory access, calibration page, dynamic DAQ with timestamps.</p></div>
     <div class="card"><h3><code>xcp_config.h</code></h3><p>Sizes and switches: <code>XCP_MAX_CTO</code>, <code>XCP_MAX_DAQ</code>, timestamps, locking, address mapping, access hooks.</p></div>
     <div class="card"><h3><code>xcp_symbols.c</code></h3><p>Walks the <code>xcp_symbols</code> section and binds events.</p></div>
-    <div class="card"><h3>Ports</h3><p><code>xcp_arduino.cpp</code>, <code>xcp_freertos.c</code>, <code>xcp_posix.c</code>, <code>xcp_socketcan.c</code>, <code>xcp_socketcand.c</code>.</p></div>
+    <div class="card"><h3>Ports</h3><p><code>xcp_arduino.cpp</code>, <code>xcp_freertos.c</code>, <code>xcp_posix.c</code>, <code>xcp_socketcan.c</code>, <code>xcp_socketcand.c</code>, <code>xcp_vector.c</code>.</p></div>
   </div>
 </section>
 
