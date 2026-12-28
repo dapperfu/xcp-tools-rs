@@ -177,7 +177,7 @@ void loop()  { XCP_POLL(); XCP_EVENT("10ms"); }</code></pre>
     <div class="card">
       <span class="tag t-ecu">In the firmware</span>
       <h3><a href="server-reference-c.html">server-reference/c</a></h3>
-      <p>The XCP server in portable C99: no heap, no OS. Ports for Arduino (serial, UDP), ESP32 (TCP), FreeRTOS, bare metal, POSIX and Linux SocketCAN. Packaged as an Arduino and PlatformIO library, with host tests.</p>
+      <p>The XCP server in portable C99: no heap, no OS. Ports for Arduino (serial, UDP), ESP32 (TCP), FreeRTOS, bare metal, POSIX, Windows, Linux SocketCAN and socketcand (vcan-rs). Packaged as an Arduino and PlatformIO library, with host tests.</p>
     </div>
     <div class="card">
       <span class="tag t-ecu">In the firmware</span>
@@ -192,7 +192,7 @@ void loop()  { XCP_POLL(); XCP_EVENT("10ms"); }</code></pre>
     <div class="card">
       <span class="tag t-pc">On the PC</span>
       <h3><a href="xcp-client.html">xcp-client</a></h3>
-      <p>The desktop app (egui): connect over TCP, UDP, serial or SocketCAN, plot measurements, edit calibrations, set up DAQ, record to MDF 4, and read the command log. Can also run headless from a session file.</p>
+      <p>The desktop app (egui): connect over TCP, UDP, serial or CAN (SocketCAN, or vcan-rs on Windows), plot measurements, edit calibrations, set up DAQ, record to MDF 4, and read the command log. Can also run headless from a session file.</p>
     </div>
     <div class="card">
       <span class="tag t-pc">On the PC</span>
