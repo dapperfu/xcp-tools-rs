@@ -106,9 +106,10 @@ Python numbers.
 `SilBoard(elf, can_if="vcan0")` runs a flash file (the ELF) on the
 `devkit-mpc5744p` machine of the e200 QEMU fork, with the SIL harness
 attached (`sil=` on the machine, `scripts/e200_sil.py` in the QEMU source
-tree). It also bridges FlexCAN_0 to a SocketCAN interface, so the
-`Client.socketcan` master talks to the firmware as it would to a board on
-a real bus. The harness acts as the hardware around the MCU:
+tree). It also bridges FlexCAN_0 to a CAN interface, SocketCAN on Linux and
+vcan-rs on Windows, so the `Client.socketcan` master talks to the firmware
+as it would to a board on a real bus. `can_if` is spelled as for
+`Client.socketcan`, `"vcan0@host:port"` included. The harness acts as the hardware around the MCU:
 
 | Method | Board |
 | --- | --- |
@@ -122,21 +123,24 @@ The machine runs free, not in lockstep, so XCP commands are answered at any
 time. The harness reads the LEDs at the pins, independently of what the
 firmware writes into `red_led`, so a test can check one against the other.
 
-It needs Linux: QEMU on Windows cannot join a CAN interface yet.
+A socketcand server, so any interface on Windows, needs a QEMU build with
+the `can-host-socketcand` object. `qemu-system-e200 -object help` lists it.
 
 Paths come from the environment, with defaults for this workstation:
 
-| Variable | Default |
-| --- | --- |
-| `E200_QEMU` | `/opt/e200-toolchain/bin/qemu-system-ppc`, then the PATH |
-| `E200_QEMU_SRC` | `/projects/qemu/qemu-powerpc-e200-eabi` |
-| `LED_BLINK_DIR` (examples, tests) | `/projects/DEVKIT-MPC5744P-Examples/examples/applications/LED_Blink_XCP_MPC5744P` |
+| Variable | Default on Linux | Default on Windows |
+| --- | --- | --- |
+| `E200_QEMU` | `qemu-system-e200` or `qemu-system-ppc` in `/opt/e200-toolchain/bin`, then in the PATH | the same in `C:\e200-toolchain\bin`, then in the PATH |
+| `E200_QEMU_SRC` | `/projects/qemu/qemu-powerpc-e200-eabi` | `C:\projects\qemu-powerpc-e200-eabi` |
+| `LED_BLINK_DIR` (examples, tests) | `/projects/DEVKIT-MPC5744P-Examples/examples/applications/LED_Blink_XCP_MPC5744P` | the same |
 
-The CAN interface must exist before the examples run:
+The CAN interface must exist before the examples run. On Linux:
 
 ```bash
 sudo ip link add vcan0 type vcan && sudo ip link set vcan0 up
 ```
+
+On Windows, start `vcan0` in vcan-rs and keep `vcan-gateway` running.
 
 ## Examples: LED_Blink_XCP_MPC5744P
 
