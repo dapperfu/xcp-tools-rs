@@ -36,6 +36,9 @@ const dk_xcp_transport_t dk_xcp_transport_cfg[] = { CAN(0x18DA00F1UL, 0x18DAF100
 const dk_xcp_transport_t dk_xcp_transport_cfg[] = { { 0x58435054UL, 2U, 1U, 0U, 500000U, 0x7E0U, 0x7E8U, 0U, 0U, 8U, 8U, T } };
 #elif defined(CASE_SAME_ID)
 const dk_xcp_transport_t dk_xcp_transport_cfg[] = { CAN(0x7E0U, 0x7E0U, 0U) };
+#elif defined(CASE_SECTION)
+/* Found by the section, with the zeroes a linker adds. */
+__attribute__((used, section("xcp_tl"))) static const dk_xcp_transport_t other_name[3] = { CAN(0x7E0U, 0x7E1U, 0U) };
 #endif
 
 /* Something for the image to hold when no record is compiled (CASE_NONE). */

@@ -5,6 +5,7 @@
 //! linked image keeps the A2L in step with the firmware, as addresses already are.
 //! Assumptions: The record is the 40-byte layout version 1 of `dk_xcp_transport.h` in the
 //! simulink_DEVKIT-MPC5744P firmware, in the ELF's byte order, in a section with file contents.
+//! A linked Windows program has no symbols: there the record is the section `xcp_tl`.
 //! Constraints: No record means no transport blocks and no error; a malformed record is an error
 //! naming the entry and field.
 //! Reference: Req: XCP-014-1, XCP-014-2, XCP-014-3 (simulink_DEVKIT-MPC5744P reqs/sss/SSS-003)
@@ -12,6 +13,8 @@
 use object::{Object, ObjectSection, ObjectSymbol};
 
 pub const SYMBOL: &str = "dk_xcp_transport_cfg";
+/// Section that holds nothing but the record, for images without symbols.
+pub const SECTION: &str = "xcp_tl";
 const MAGIC: u32 = 0x5843_5054; // "XCPT"
 const VERSION: u16 = 1;
 const ENTRY: usize = 40;
@@ -45,7 +48,10 @@ pub fn read_transports(file: &object::File) -> Result<Vec<Transport>, String> {
         .symbols()
         .find(|s| !s.is_undefined() && s.name() == Ok(SYMBOL))
     else {
-        return Ok(Vec::new());
+        return match file.section_by_name(SECTION) {
+            Some(section) => section_record(file, &section),
+            None => Ok(Vec::new()),
+        };
     };
     let size = match sym.size() as usize {
         0 if file.format() != object::BinaryFormat::Elf => unsized_record(file, &sym),
@@ -58,12 +64,29 @@ pub fn read_transports(file: &object::File) -> Result<Vec<Transport>, String> {
     }
     let bytes = symbol_bytes(file, &sym, size)
         .ok_or_else(|| format!("{SYMBOL}: no section holds its contents"))?;
-    let little = file.is_little_endian();
+    decode_all(bytes, file.is_little_endian())
+}
+
+fn decode_all(bytes: &[u8], little: bool) -> Result<Vec<Transport>, String> {
     bytes
         .chunks(ENTRY)
         .enumerate()
         .map(|(i, e)| decode(i, e, little))
         .collect()
+}
+
+/// The record in its own section. The linker fills the section up with zeroes.
+fn section_record(
+    file: &object::File,
+    section: &object::Section,
+) -> Result<Vec<Transport>, String> {
+    let data = section.data().map_err(|e| format!("{SECTION}: {e}"))?;
+    let used = data.len() - data.iter().rev().take_while(|b| **b == 0).count();
+    let size = used.next_multiple_of(ENTRY);
+    let bytes = data
+        .get(..size)
+        .ok_or_else(|| format!("{SECTION}: {} bytes hold no whole entry", data.len()))?;
+    decode_all(bytes, file.is_little_endian())
 }
 
 /// The size of the record in a PE or COFF file, whose symbols have none: the first entry and those
@@ -150,6 +173,14 @@ fn decode(index: usize, e: &[u8], little: bool) -> Result<Transport, String> {
         max_dto: u16_at(24),
         timeouts,
     })
+}
+
+/// Purpose: The largest DAQ entry in bytes that fits a packet of every transport.
+/// Rationale: The servers refuse a larger one (`MAX_ENTRY_SIZE` of `xcp_core.c`): a packet also has
+/// the PID and, in a list with timestamps, 4 bytes of time. On CAN that leaves 3.
+pub fn max_odt_entry(transports: &[Transport]) -> u16 {
+    let dto = transports.iter().map(|x| x.max_dto).min();
+    dto.map_or(0xF8, |dto| dto.saturating_sub(5).clamp(1, 0xF8))
 }
 
 /// Purpose: IF_DATA XCP text for the transports: one PROTOCOL_LAYER, then one XCP_ON_CAN or

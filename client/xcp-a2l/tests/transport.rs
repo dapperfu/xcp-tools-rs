@@ -7,7 +7,7 @@
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use xcp_a2l::transport::{Link, if_data, read_transports};
+use xcp_a2l::transport::{Link, if_data, max_odt_entry, read_transports};
 
 fn build(case: &str, ppc: bool) -> Option<PathBuf> {
     let here = Path::new(env!("CARGO_MANIFEST_DIR"));
@@ -93,10 +93,26 @@ fn extended_identifiers_set_bit_31() {
 }
 
 #[test]
+fn record_without_a_symbol_is_read_from_its_section() {
+    each_target(|ppc| {
+        let t = read("SECTION", ppc).unwrap().unwrap();
+        assert_eq!(t.len(), 1);
+        let (_, tail) = if_data(&t, !ppc);
+        assert!(
+            tail.contains("CAN_ID_MASTER 0x7E0 CAN_ID_SLAVE 0x7E1"),
+            "{tail}"
+        );
+        // A CAN packet of 8 bytes, less the PID and the timestamp.
+        assert_eq!(max_odt_entry(&t), 3);
+    });
+}
+
+#[test]
 fn no_record_gives_no_blocks() {
     each_target(|ppc| {
         let t = read("NONE", ppc).unwrap().unwrap();
         assert!(t.is_empty());
+        assert_eq!(max_odt_entry(&t), 0xF8);
         assert_eq!(if_data(&t, !ppc), (String::new(), String::new()));
     });
 }
