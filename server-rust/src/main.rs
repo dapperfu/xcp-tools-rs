@@ -30,6 +30,44 @@ use xcp_server::{
 static EV_10MS: Event = Event::new(c"10ms", 10, Unit::Ms1);
 static EVENTS: [&Event; 1] = [&EV_10MS];
 
+/// The CAN identifiers and packet sizes, for `xcp-a2l` to write into the A2L
+/// (`XCP_ON_CAN`), where CANape reads them. Layout version 1 of
+/// `client/xcp-a2l/src/transport.rs`.
+#[repr(C)]
+struct TransportRecord {
+    magic: u32,
+    version: u16,
+    /// 1: CAN.
+    kind: u8,
+    instance: u8,
+    rate: u32,
+    cro_id: u32,
+    dto_id: u32,
+    extended: u8,
+    format: u8,
+    max_cto: u16,
+    max_dto: u16,
+    t_ms: [u16; 7],
+}
+
+#[used]
+#[unsafe(no_mangle)]
+#[cfg_attr(windows, unsafe(link_section = "xcp_tl"))]
+static dk_xcp_transport_cfg: TransportRecord = TransportRecord {
+    magic: 0x5843_5054,
+    version: 1,
+    kind: 1,
+    instance: 0,
+    rate: 500_000,
+    cro_id: 0x7E0,
+    dto_id: 0x7E1,
+    extended: 0,
+    format: 0,
+    max_cto: 8,
+    max_dto: 8,
+    t_ms: [1000, 2000, 0, 10000, 1000, 1000, 200],
+};
+
 /// Tick of the main loop, seconds.
 const TICK_S: f64 = 0.01;
 /// Ticks between `counter_u8` increments (0.5 s).
@@ -193,8 +231,10 @@ fn run() -> std::io::Result<()> {
             "Usage: xcp-demo-rust [ifname] [cmd_id] [res_id]
 
 Arguments:
-  ifname       CAN interface: SocketCAN on Linux, vcan-rs on Windows, or
-               vcan0@host:port for a socketcand server (default: vcan0)
+  ifname       CAN interface: SocketCAN on Linux, vcan-rs on Windows,
+               vcan0@host:port for a socketcand server, or vector1 and
+               vector2 for the virtual CAN channels of Vector's driver
+               (Windows; for CANape) (default: vcan0)
   cmd_id       CAN id of master commands (default: 0x7E0, hex with 0x)
   res_id       CAN id of server responses (default: 0x7E1, hex with 0x)
 
