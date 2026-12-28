@@ -1,29 +1,210 @@
     /begin A2ML
+      /* IF_DATA XCP with the layout of XCP 1.0. A master reads the values by
+         their place in it, so the parts that are not written stay here. */
       struct Protocol_Layer {
-        uint;  /* protocol layer version */
-        uint; uint; uint; uint; uint; uint; uint;  /* T1..T7, ms */
+        uint;  /* protocol layer version, 0x0100 */
+        uint;  /* T1, ms */
+        uint;  /* T2 */
+        uint;  /* T3 */
+        uint;  /* T4 */
+        uint;  /* T5 */
+        uint;  /* T6 */
+        uint;  /* T7 */
         uchar;  /* MAX_CTO */
         uint;  /* MAX_DTO */
-        enum { "BYTE_ORDER_MSB_LAST" = 0, "BYTE_ORDER_MSB_FIRST" = 1 };
-        enum { "ADDRESS_GRANULARITY_BYTE" = 1, "ADDRESS_GRANULARITY_WORD" = 2, "ADDRESS_GRANULARITY_DWORD" = 4 };
+        enum {
+          "BYTE_ORDER_MSB_LAST" = 0,
+          "BYTE_ORDER_MSB_FIRST" = 1
+        };
+        enum {
+          "ADDRESS_GRANULARITY_BYTE" = 1,
+          "ADDRESS_GRANULARITY_WORD" = 2,
+          "ADDRESS_GRANULARITY_DWORD" = 4
+        };
+        taggedstruct {
+          ("OPTIONAL_CMD" enum {
+            "GET_COMM_MODE_INFO" = 251,
+            "GET_ID" = 250,
+            "SET_REQUEST" = 249,
+            "GET_SEED" = 248,
+            "UNLOCK" = 247,
+            "SET_MTA" = 246,
+            "UPLOAD" = 245,
+            "SHORT_UPLOAD" = 244,
+            "BUILD_CHECKSUM" = 243,
+            "TRANSPORT_LAYER_CMD" = 242,
+            "USER_CMD" = 241,
+            "DOWNLOAD" = 240,
+            "DOWNLOAD_NEXT" = 239,
+            "DOWNLOAD_MAX" = 238,
+            "SHORT_DOWNLOAD" = 237,
+            "MODIFY_BITS" = 236,
+            "SET_CAL_PAGE" = 235,
+            "GET_CAL_PAGE" = 234,
+            "GET_PAG_PROCESSOR_INFO" = 233,
+            "GET_SEGMENT_INFO" = 232,
+            "GET_PAGE_INFO" = 231,
+            "SET_SEGMENT_MODE" = 230,
+            "GET_SEGMENT_MODE" = 229,
+            "COPY_CAL_PAGE" = 228,
+            "CLEAR_DAQ_LIST" = 227,
+            "SET_DAQ_PTR" = 226,
+            "WRITE_DAQ" = 225,
+            "SET_DAQ_LIST_MODE" = 224,
+            "GET_DAQ_LIST_MODE" = 223,
+            "START_STOP_DAQ_LIST" = 222,
+            "START_STOP_SYNCH" = 221,
+            "GET_DAQ_CLOCK" = 220,
+            "READ_DAQ" = 219,
+            "GET_DAQ_PROCESSOR_INFO" = 218,
+            "GET_DAQ_RESOLUTION_INFO" = 217,
+            "GET_DAQ_LIST_INFO" = 216,
+            "GET_DAQ_EVENT_INFO" = 215,
+            "FREE_DAQ" = 214,
+            "ALLOC_DAQ" = 213,
+            "ALLOC_ODT" = 212,
+            "ALLOC_ODT_ENTRY" = 211,
+            "PROGRAM_START" = 210,
+            "PROGRAM_CLEAR" = 209,
+            "PROGRAM" = 208,
+            "PROGRAM_RESET" = 207,
+            "GET_PGM_PROCESSOR_INFO" = 206,
+            "GET_SECTOR_INFO" = 205,
+            "PROGRAM_PREPARE" = 204,
+            "PROGRAM_FORMAT" = 203,
+            "PROGRAM_NEXT" = 202,
+            "PROGRAM_MAX" = 201,
+            "PROGRAM_VERIFY" = 200
+          })*;
+          "COMMUNICATION_MODE_SUPPORTED" taggedunion {
+            "BLOCK" taggedstruct {
+              "SLAVE";
+              "MASTER" struct {
+                uchar;  /* MAX_BS */
+                uchar;  /* MIN_ST */
+              };
+            };
+            "INTERLEAVED" uchar;  /* QUEUE_SIZE */
+          };
+          "SEED_AND_KEY_EXTERNAL_FUNCTION" char[256];
+        };
       };
       struct Daq {
-        enum { "STATIC" = 0, "DYNAMIC" = 1 };
+        enum {
+          "STATIC" = 0,
+          "DYNAMIC" = 1
+        };
         uint;  /* MAX_DAQ */
         uint;  /* MAX_EVENT_CHANNEL */
         uchar;  /* MIN_DAQ */
-        enum { "OPTIMISATION_TYPE_DEFAULT" = 0 };
-        enum { "ADDRESS_EXTENSION_FREE" = 0, "ADDRESS_EXTENSION_ODT" = 1, "ADDRESS_EXTENSION_DAQ" = 3 };
-        enum { "IDENTIFICATION_FIELD_TYPE_ABSOLUTE" = 0 };
-        enum { "GRANULARITY_ODT_ENTRY_SIZE_DAQ_BYTE" = 1 };
+        enum {
+          "OPTIMISATION_TYPE_DEFAULT" = 0,
+          "OPTIMISATION_TYPE_ODT_TYPE_16" = 1,
+          "OPTIMISATION_TYPE_ODT_TYPE_32" = 2,
+          "OPTIMISATION_TYPE_ODT_TYPE_64" = 3,
+          "OPTIMISATION_TYPE_ODT_TYPE_ALIGNMENT" = 4,
+          "OPTIMISATION_TYPE_MAX_ENTRY_SIZE" = 5
+        };
+        enum {
+          "ADDRESS_EXTENSION_FREE" = 0,
+          "ADDRESS_EXTENSION_ODT" = 1,
+          "ADDRESS_EXTENSION_DAQ" = 3
+        };
+        enum {
+          "IDENTIFICATION_FIELD_TYPE_ABSOLUTE" = 0,
+          "IDENTIFICATION_FIELD_TYPE_RELATIVE_BYTE" = 1,
+          "IDENTIFICATION_FIELD_TYPE_RELATIVE_WORD" = 2,
+          "IDENTIFICATION_FIELD_TYPE_RELATIVE_WORD_ALIGNED" = 3
+        };
+        enum {
+          "GRANULARITY_ODT_ENTRY_SIZE_DAQ_BYTE" = 1,
+          "GRANULARITY_ODT_ENTRY_SIZE_DAQ_WORD" = 2,
+          "GRANULARITY_ODT_ENTRY_SIZE_DAQ_DWORD" = 4,
+          "GRANULARITY_ODT_ENTRY_SIZE_DAQ_DLONG" = 8
+        };
         uchar;  /* MAX_ODT_ENTRY_SIZE_DAQ */
-        enum { "NO_OVERLOAD_INDICATION" = 0, "OVERLOAD_INDICATION_PID" = 1, "OVERLOAD_INDICATION_EVENT" = 2 };
+        enum {
+          "NO_OVERLOAD_INDICATION" = 0,
+          "OVERLOAD_INDICATION_PID" = 1,
+          "OVERLOAD_INDICATION_EVENT" = 2
+        };
         taggedstruct {
+          "PRESCALER_SUPPORTED";
+          "RESUME_SUPPORTED";
+          block "STIM" struct {
+            enum {
+          "GRANULARITY_ODT_ENTRY_SIZE_STIM_BYTE" = 1,
+          "GRANULARITY_ODT_ENTRY_SIZE_STIM_WORD" = 2,
+          "GRANULARITY_ODT_ENTRY_SIZE_STIM_DWORD" = 4,
+          "GRANULARITY_ODT_ENTRY_SIZE_STIM_DLONG" = 8
+        };
+            uchar;  /* MAX_ODT_ENTRY_SIZE_STIM */
+            taggedstruct {
+              "BIT_STIM_SUPPORTED";
+            };
+          };
+          block "TIMESTAMP_SUPPORTED" struct {
+            uint;  /* TIMESTAMP_TICKS */
+            enum {
+          "NO_TIME_STAMP" = 0,
+          "SIZE_BYTE" = 1,
+          "SIZE_WORD" = 2,
+          "SIZE_DWORD" = 4
+        };
+            enum {
+          "UNIT_1NS" = 0,
+          "UNIT_10NS" = 1,
+          "UNIT_100NS" = 2,
+          "UNIT_1US" = 3,
+          "UNIT_10US" = 4,
+          "UNIT_100US" = 5,
+          "UNIT_1MS" = 6,
+          "UNIT_10MS" = 7,
+          "UNIT_100MS" = 8,
+          "UNIT_1S" = 9
+        };
+            taggedstruct {
+              "TIMESTAMP_FIXED";
+            };
+          };
+          "PID_OFF_SUPPORTED";
+          (block "DAQ_LIST" struct {
+            uint;  /* DAQ_LIST_NUMBER */
+            taggedstruct {
+              "DAQ_LIST_TYPE" enum {
+                "DAQ" = 1,
+                "STIM" = 2,
+                "DAQ_STIM" = 3
+              };
+              "MAX_ODT" uchar;
+              "MAX_ODT_ENTRIES" uchar;
+              "FIRST_PID" uchar;
+              "EVENT_FIXED" uint;
+              block "PREDEFINED" taggedstruct {
+                (block "ODT" struct {
+                  uchar;  /* ODT number */
+                  taggedstruct {
+                    ("ODT_ENTRY" struct {
+                      uchar;  /* ODT_ENTRY number */
+                      ulong;  /* address */
+                      uchar;  /* address extension */
+                      uchar;  /* size */
+                      uchar;  /* BIT_OFFSET */
+                    })*;
+                  };
+                })*;
+              };
+            };
+          })*;
           (block "EVENT" struct {
             char[101];  /* name */
             char[9];  /* short name */
             uint;  /* channel number */
-            enum { "DAQ" = 1, "STIM" = 2, "DAQ_STIM" = 3 };
+            enum {
+              "DAQ" = 1,
+              "STIM" = 2,
+              "DAQ_STIM" = 3
+            };
             uchar;  /* MAX_DAQ_LIST */
             uchar;  /* time cycle */
             uchar;  /* time unit */
@@ -32,42 +213,175 @@
         };
       };
       taggedunion Daq_Event {
-        "FIXED_EVENT_LIST" taggedstruct { ("EVENT" uint)*; };
+        "FIXED_EVENT_LIST" taggedstruct {
+          ("EVENT" uint)*;
+        };
+        "VARIABLE" taggedstruct {
+          block "AVAILABLE_EVENT_LIST" taggedstruct {
+            ("EVENT" uint)*;
+          };
+          block "DEFAULT_EVENT_LIST" taggedstruct {
+            ("EVENT" uint)*;
+          };
+        };
+      };
+      struct Pag {
+        uchar;  /* MAX_SEGMENTS */
+        taggedstruct {
+          "FREEZE_SUPPORTED";
+        };
+      };
+      struct Pgm {
+        enum {
+          "PGM_MODE_ABSOLUTE" = 1,
+          "PGM_MODE_FUNCTIONAL" = 2,
+          "PGM_MODE_ABSOLUTE_AND_FUNCTIONAL" = 3
+        };
+        uchar;  /* MAX_SECTORS */
+        uchar;  /* MAX_CTO_PGM */
+        taggedstruct {
+          (block "SECTOR" struct {
+            char[101];  /* name */
+            uchar;  /* number */
+            ulong;  /* address */
+            ulong;  /* length */
+            uchar;  /* clear sequence number */
+            uchar;  /* program sequence number */
+            uchar;  /* program method */
+          })*;
+          "COMMUNICATION_MODE_SUPPORTED" taggedunion {
+            "BLOCK" taggedstruct {
+              "SLAVE";
+              "MASTER" struct {
+                uchar;  /* MAX_BS_PGM */
+                uchar;  /* MIN_ST_PGM */
+              };
+            };
+            "INTERLEAVED" uchar;  /* QUEUE_SIZE_PGM */
+          };
+        };
+      };
+      struct Segment {
+        uchar;  /* number */
+        uchar;  /* number of pages */
+        uchar;  /* address extension */
+        uchar;  /* compression method */
+        uchar;  /* encryption method */
+        taggedstruct {
+          block "CHECKSUM" struct {
+            enum {
+              "XCP_ADD_11" = 1,
+              "XCP_ADD_12" = 2,
+              "XCP_ADD_14" = 3,
+              "XCP_ADD_22" = 4,
+              "XCP_ADD_24" = 5,
+              "XCP_ADD_44" = 6,
+              "XCP_CRC_16" = 7,
+              "XCP_CRC_16_CITT" = 8,
+              "XCP_CRC_32" = 9,
+              "XCP_USER_DEFINED" = 255
+            };
+            taggedstruct {
+              "MAX_BLOCK_SIZE" ulong;
+              "EXTERNAL_FUNCTION" char[256];
+            };
+          };
+          (block "PAGE" struct {
+            uchar;  /* number */
+            enum {
+              "ECU_ACCESS_NOT_ALLOWED" = 0,
+              "ECU_ACCESS_WITHOUT_XCP_ONLY" = 1,
+              "ECU_ACCESS_WITH_XCP_ONLY" = 2,
+              "ECU_ACCESS_DONT_CARE" = 3
+            };
+            enum {
+              "XCP_READ_ACCESS_NOT_ALLOWED" = 0,
+              "XCP_READ_ACCESS_WITHOUT_ECU_ONLY" = 1,
+              "XCP_READ_ACCESS_WITH_ECU_ONLY" = 2,
+              "XCP_READ_ACCESS_DONT_CARE" = 3
+            };
+            enum {
+              "XCP_WRITE_ACCESS_NOT_ALLOWED" = 0,
+              "XCP_WRITE_ACCESS_WITHOUT_ECU_ONLY" = 1,
+              "XCP_WRITE_ACCESS_WITH_ECU_ONLY" = 2,
+              "XCP_WRITE_ACCESS_DONT_CARE" = 3
+            };
+            taggedstruct {
+              "INIT_SEGMENT" uchar;
+            };
+          })*;
+          (block "ADDRESS_MAPPING" struct {
+            ulong;  /* source address */
+            ulong;  /* destination address */
+            ulong;  /* length */
+          })*;
+          "PGM_VERIFY" ulong;
+        };
       };
       taggedstruct Common_Parameters {
         block "PROTOCOL_LAYER" struct Protocol_Layer;
+        block "SEGMENT" struct Segment;
         block "DAQ" struct Daq;
+        block "PAG" struct Pag;
+        block "PGM" struct Pgm;
         block "DAQ_EVENT" taggedunion Daq_Event;
       };
       struct CAN_Parameters {
-        uint;  /* XCP on CAN version */
+        uint;  /* XCP on CAN version, 0x0100 */
         taggedstruct {
           "CAN_ID_BROADCAST" ulong;
           "CAN_ID_MASTER" ulong;  /* bit 31: extended */
           "CAN_ID_SLAVE" ulong;
           "BAUDRATE" ulong;  /* bit/s */
+          "SAMPLE_POINT" uchar;
+          "SAMPLE_RATE" enum {
+            "SINGLE" = 1,
+            "TRIPLE" = 3
+          };
+          "BTL_CYCLES" uchar;
+          "SJW" uchar;
+          "SYNC_EDGE" enum {
+            "SINGLE" = 1,
+            "DUAL" = 2
+          };
+          "MAX_DLC_REQUIRED";
+          (block "DAQ_LIST_CAN_ID" struct {
+            uint;  /* DAQ_LIST_NUMBER */
+            taggedstruct {
+              "VARIABLE";
+              "FIXED" ulong;
+            };
+          })*;
         };
       };
+      /* Written by xcp-a2l only, not a block of the standard. */
       struct SCI_Parameters {
-        uint;  /* XCP on SCI version */
+        uint;  /* version */
         ulong;  /* baud rate */
         uint;  /* sample point */
-        enum { "SINGLE" = 1, "TRIPLE" = 3 };
-        enum { "HEADER_LEN_CTR_WORD" = 3 };
-        enum { "NO_CHECKSUM" = 0 };
+        enum {
+          "SINGLE" = 1,
+          "TRIPLE" = 3
+        };
+        enum {
+          "HEADER_LEN_CTR_WORD" = 4
+        };
+        enum {
+          "NO_CHECKSUM" = 0
+        };
       };
       block "IF_DATA" taggedunion if_data {
         "XCP" struct {
           taggedstruct Common_Parameters;
           taggedstruct {
-            (block "XCP_ON_CAN" struct {
+            block "XCP_ON_CAN" struct {
               struct CAN_Parameters;
               taggedstruct Common_Parameters;
-            })*;
-            (block "XCP_ON_SCI" struct {
+            };
+            block "XCP_ON_SCI" struct {
               struct SCI_Parameters;
               taggedstruct Common_Parameters;
-            })*;
+            };
           };
         };
       };
