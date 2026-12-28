@@ -9,6 +9,9 @@ interface bridged into the machine:
         board.press("SW1")
         board.led("red")      # True while D7 red is lit
 
+On Linux `can_if` is a SocketCAN interface. On Windows it is an interface of
+vcan-rs, which QEMU reaches through `vcan-gateway` as `Client.socketcan` does.
+
 The machine runs free (not lockstep): QEMU keeps time on its own, so an
 XCP master on the host can talk to it at any moment.
 """
@@ -18,16 +21,28 @@ from __future__ import annotations
 import importlib.util
 import os
 import shutil
+import socket
 import subprocess
 import tempfile
 import time
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Union
+from typing import Any, Dict, List, Optional, Tuple, Union
+from urllib.parse import urlsplit
 
 PathLike = Union[str, "os.PathLike[str]"]
 
-DEFAULT_QEMU_SRC = "/projects/qemu/qemu-powerpc-e200-eabi"
-DEFAULT_QEMU = "/opt/e200-toolchain/bin/qemu-system-ppc"
+WINDOWS = os.name == "nt"
+
+if WINDOWS:
+    DEFAULT_QEMU_SRC = "C:/projects/qemu-powerpc-e200-eabi"
+    QEMU_DIR = "C:/e200-toolchain/bin"
+else:
+    DEFAULT_QEMU_SRC = "/projects/qemu/qemu-powerpc-e200-eabi"
+    QEMU_DIR = "/opt/e200-toolchain/bin"
+# The boards moved from the ppc to the e200 emulator of the fork.
+QEMU_NAMES = ("qemu-system-e200", "qemu-system-ppc")
+
+SOCKETCAND_PORT = 29537  # vcan-gateway
 
 LEDS = {"red": "led:D7-red", "green": "led:D7-green", "blue": "led:D7-blue"}
 PARTS = {"SW1": "part:SW1", "SW2": "part:SW2", "RV1": "part:RV1"}
@@ -46,19 +61,50 @@ def _load_harness(qemu_src: Path) -> Any:
 
 
 def find_qemu() -> str:
-    """qemu-system-ppc of the e200 fork: $E200_QEMU, the toolchain, the PATH."""
-    for cand in (os.environ.get("E200_QEMU"), DEFAULT_QEMU, shutil.which("qemu-system-ppc")):
+    """The emulator of the e200 fork: $E200_QEMU, the toolchain, the PATH."""
+    cands = [os.environ.get("E200_QEMU")]
+    cands += [shutil.which(name, path=QEMU_DIR) for name in QEMU_NAMES]
+    cands += [shutil.which(name) for name in QEMU_NAMES]
+    for cand in cands:
         if cand and os.access(cand, os.X_OK):
             return cand
-    raise FileNotFoundError("qemu-system-ppc of the e200 fork not found; set E200_QEMU")
+    raise FileNotFoundError(
+        f"{' or '.join(QEMU_NAMES)} of the e200 fork not found; set E200_QEMU")
+
+
+def _socketcand_target(can_if: str) -> Tuple[str, str, int]:
+    """Bus, host and port of an interface, spelled as for Client.socketcan:
+    "vcan0", "vcan0@host:port" or "vcan0@vcan-rs (can://host:port)"."""
+    bus, _, server = can_if.strip().partition("@")
+    if "can://" in server:
+        server = server.split("can://", 1)[1].rstrip(")/ ")
+    url = urlsplit(f"//{server.strip()}")
+    return bus.strip(), url.hostname or "127.0.0.1", url.port or SOCKETCAND_PORT
+
+
+def _can_host(can_if: str) -> str:
+    """The -object that joins canbus0 to `can_if`."""
+    if not WINDOWS and "@" not in can_if:
+        return f"can-host-socketcan,id=canhost0,if={can_if},canbus=canbus0"
+    bus, host, port = _socketcand_target(can_if)
+    return (f"can-host-socketcand,id=canhost0,if={bus},host={host},port={port},"
+            "canbus=canbus0")
+
+
+def _free_port() -> int:
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
 
 
 class SilBoard:
     """A DEVKIT-MPC5744P in QEMU with the SIL harness and CAN on `can_if`.
 
-    `elf` is the image to run (the flash file). `can_if` is a SocketCAN
-    interface that must exist and be up (``sudo ip link add vcan0 type
-    vcan && sudo ip link set vcan0 up``); pass None to run without CAN.
+    `elf` is the image to run (the flash file). `can_if` is an interface as
+    `Client.socketcan` takes it; pass None to run without CAN. It must exist
+    and be up: on Linux ``sudo ip link add vcan0 type vcan && sudo ip link
+    set vcan0 up``, on Windows started in vcan-rs with vcan-gateway running.
+    ``vcan0@host:port`` names an interface of a socketcand server.
     """
 
     def __init__(self, elf: PathLike, can_if: Optional[str] = "vcan0",
@@ -79,10 +125,6 @@ class SilBoard:
 
     # ------------------------------------------------------------ life cycle
     def start(self) -> "SilBoard":
-        if os.name == "nt":
-            # Neither the harness's Unix socket nor can-host-socketcan exists there.
-            raise NotImplementedError(
-                "SilBoard needs Linux: QEMU on Windows cannot join a CAN interface yet")
         self._tmp = tempfile.TemporaryDirectory(prefix="xcp-tools-sil-")
         d = Path(self._tmp.name)
         machine = f"{self.machine},sil=sil"
@@ -90,22 +132,43 @@ class SilBoard:
         if self.can_if:
             machine += ",canbus0=canbus0"
             extra += ["-object", "can-bus,id=canbus0",
-                      "-object", f"can-host-socketcan,id=canhost0,if={self.can_if},canbus=canbus0"]
+                      "-object", _can_host(self.can_if)]
+        if WINDOWS:  # Python has no Unix sockets there
+            port = _free_port()
+            chardev = f"socket,id=sil,host=127.0.0.1,port={port},server=on,wait=off"
+            harness = f"tcp:127.0.0.1:{port}"
+        else:
+            chardev = f"socket,id=sil,path={d / 'sil'},server=on,wait=off"
+            harness = str(d / "sil")
         cmd = [self.qemu, "-M", machine, *extra,
-               "-chardev", f"socket,id=sil,path={d / 'sil'},server=on,wait=off",
+               "-chardev", chardev,
                "-display", "none", "-monitor", "none",
                "-serial", "null", "-serial", "null",
                "-kernel", str(self.elf)]
         self.log = open(d / "qemu.log", "wb")
         self.proc = subprocess.Popen(cmd, stdout=self.log, stderr=subprocess.STDOUT)
         try:
-            self.h = self._sil.Harness(str(d / "sil"), timeout=10, connect_timeout=10)
+            self.h = self._connect(harness)
             self.h.hello(mode="free")
         except Exception:
             self.stop()
             raise
         time.sleep(self.boot_wait)  # let the image boot and its CAN come up
         return self
+
+    def _connect(self, harness: str) -> Any:
+        assert self.proc is not None
+        end = time.monotonic() + 10
+        while True:
+            try:
+                return self._sil.Harness(harness, timeout=10, connect_timeout=0)
+            except OSError:
+                if self.proc.poll() is not None:
+                    log = Path(self.log.name).read_text(errors="replace").strip()
+                    raise RuntimeError(f"{self.qemu} ended: {log}") from None
+                if time.monotonic() > end:
+                    raise
+            time.sleep(0.05)
 
     def stop(self) -> None:
         if self.h is not None:
