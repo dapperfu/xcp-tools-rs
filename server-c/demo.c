@@ -46,6 +46,21 @@ volatile float XCP_CAL(sawtooth_phase);
 volatile uint8_t XCP_CAL(counter_u8);
 volatile uint16_t XCP_CAL(counter_u16);
 
+/* The CAN identifiers and packet sizes, for xcp-a2l to write into the A2L
+ * (XCP_ON_CAN), where CANape reads them. Layout version 1 of
+ * client/xcp-a2l/src/transport.rs. */
+__attribute__((used)) const struct {
+    uint32_t magic;
+    uint16_t version;
+    uint8_t kind, instance;         /* 1: CAN */
+    uint32_t rate, cro_id, dto_id;
+    uint8_t extended, format;
+    uint16_t max_cto, max_dto, t_ms[7];
+} dk_xcp_transport_cfg[] = {
+    { 0x58435054u, 1, 1, 0, 500000, 0x7E0, 0x7E1, 0, 0, XCP_MAX_CTO, XCP_MAX_DTO,
+      { 1000, 2000, 0, 10000, 1000, 1000, 200 } },
+};
+
 static const xcp_event_desc_t events[] = {
     { "10ms", 10, 6 },
 };
@@ -80,8 +95,10 @@ int main(int argc, char **argv)
         if (strcmp(argv[i], "-h") == 0 || strcmp(argv[i], "--help") == 0) {
             printf("Usage: %s [ifname] [cmd_id] [res_id]\n\n"
                    "Arguments:\n"
-                   "  ifname       CAN interface: SocketCAN on Linux, vcan-rs on Windows, or\n"
-                   "               vcan0@host:port for a socketcand server (default: vcan0)\n"
+                   "  ifname       CAN interface: SocketCAN on Linux, vcan-rs on Windows,\n"
+                   "               vcan0@host:port for a socketcand server, or vector1 and\n"
+                   "               vector2 for the virtual CAN channels of Vector's driver\n"
+                   "               (Windows; for CANape) (default: vcan0)\n"
                    "  cmd_id       CAN id of master commands (default: 0x7E0, hex with 0x)\n"
                    "  res_id       CAN id of server responses (default: 0x7E1, hex with 0x)\n\n"
                    "Options:\n"

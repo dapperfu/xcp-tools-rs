@@ -1,5 +1,6 @@
 /* transport.c - CAN plus XCP on Ethernet (TCP and UDP) for one XCP core. CAN
- * is Linux SocketCAN, or a socketcand server such as vcan-rs on Windows. The
+ * is Linux SocketCAN, a socketcand server such as vcan-rs on Windows, or a
+ * virtual channel of the Vector driver (Windows). The
  * reference core has one send hook, so this file owns every socket and routes
  * the core's packets to the transport holding the session. A CONNECT on any
  * transport takes the session over; commands from the other transports are
@@ -13,6 +14,7 @@
 
 #include "xcp.h"
 #include "xcp_socketcand.h"
+#include "xcp_vector.h"
 #include "transport.h"
 
 #ifdef _WIN32
@@ -33,6 +35,10 @@ static int can_fd = -1;
 #endif
 static xcp_scd_t scd = { XCP_NO_SOCK, 0, { 0 } };
 static int can_is_scd;
+#ifdef XCP_VECTOR
+static xcp_vxl_t vxl = { XCP_VXL_CLOSED, 0, 0 };
+static int can_is_vxl;
+#endif
 static xcp_sock_t udp_fd = XCP_NO_SOCK, lst_fd = XCP_NO_SOCK, tcp_fd = XCP_NO_SOCK;
 static uint32_t can_cmd_id, can_res_id;
 static char error_text[256];
@@ -70,8 +76,20 @@ static int scd_error(void)
     return -1;
 }
 
+#ifdef XCP_VECTOR
+static int vxl_error(void)
+{
+    snprintf(error_text, sizeof error_text, "%s", xcp_vxl_error());
+    return -1;
+}
+#endif
+
 static int send_can(const uint8_t *pkt, uint16_t len)
 {
+#ifdef XCP_VECTOR
+    if (can_is_vxl)
+        return xcp_vxl_send(&vxl, can_res_id, pkt, len);
+#endif
     if (can_is_scd)
         return xcp_scd_send(&scd, can_res_id, pkt, len);
 #ifdef __linux__
@@ -220,6 +238,8 @@ static int eth_open(uint16_t port)
     a.sin_family = AF_INET;
     a.sin_addr.s_addr = htonl(INADDR_ANY);
     a.sin_port = htons(port);
+    if (xcp_sock_start() < 0)
+        return -1;
     udp_fd = socket(AF_INET, SOCK_DGRAM, 0);
     lst_fd = socket(AF_INET, SOCK_STREAM, 0);
     if (udp_fd == XCP_NO_SOCK || lst_fd == XCP_NO_SOCK)
@@ -253,6 +273,14 @@ int demo_transport_init(const char *ifname, uint32_t cmd_id, uint32_t res_id, ui
     }
 #else
     can_is_scd = 1;
+#endif
+#ifdef XCP_VECTOR
+    can_is_vxl = xcp_vxl_channel(ifname) > 0;
+    if (can_is_vxl) {
+        can_is_scd = 0;
+        if (xcp_vxl_open(&vxl, ifname) < 0)
+            return vxl_error();
+    }
 #endif
     if (can_is_scd && xcp_scd_open(&scd, ifname) < 0)
         return scd_error();
@@ -308,6 +336,21 @@ static int scd_commands(void)
     return count;
 }
 
+#ifdef XCP_VECTOR
+/* Commands received from the Vector driver; <0 when it fails. */
+static int vxl_commands(void)
+{
+    uint8_t data[8];
+    int n, count = 0;
+    while ((n = xcp_vxl_frame(&vxl, can_cmd_id, data)) > 0) {
+        rx_link = LINK_CAN;
+        dispatch(data, (uint16_t)n);
+        count++;
+    }
+    return n < 0 ? vxl_error() : count;
+}
+#endif
+
 static int poll_can(void)
 {
     if (can_is_scd) {
@@ -330,8 +373,24 @@ static int poll_can(void)
 int demo_transport_poll(int timeout_ms)
 {
     struct pollfd p[4];
-    int n = 3, rc;
+    int n = 3, first = 0, rc;
 
+#ifdef XCP_VECTOR
+    if (can_is_vxl) {
+        /* The driver has no socket. CAN gets the wait, in slices of 1 ms so
+         * that Ethernet does not starve; the caller polls again. */
+        rc = vxl_commands();
+        if (rc == 0 && timeout_ms > 0) {
+            xcp_vxl_wait(&vxl, 1);
+            rc = vxl_commands();
+        }
+        if (rc < 0)
+            return -1;
+        timeout_ms = 0;
+        first = 1;
+        p[0].fd = XCP_NO_SOCK;
+    } else
+#endif
     if (can_is_scd) {
         if (scd.fd == XCP_NO_SOCK)
             return scd_error();         /* lost while sending */
@@ -351,7 +410,7 @@ int demo_transport_poll(int timeout_ms)
         p[i].events = POLLIN;
         p[i].revents = 0;
     }
-    rc = xcp_sock_poll(p, n, timeout_ms);
+    rc = xcp_sock_poll(p + first, n - first, timeout_ms);
     if (rc < 0)
         return xcp_sock_interrupted() ? 0 : system_error();
     if (rc == 0)
