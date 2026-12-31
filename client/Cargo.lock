@@ -4467,6 +4467,7 @@ version = "0.11.0"
 dependencies = [
  "chrono",
  "eframe",
+ "egui",
  "egui_dock",
  "egui_plot",
  "rfd",

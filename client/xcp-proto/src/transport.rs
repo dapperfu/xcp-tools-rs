@@ -5,7 +5,14 @@
 
 use std::io::{self, Read, Write};
 use std::net::{TcpStream, ToSocketAddrs, UdpSocket};
+use std::sync::OnceLock;
 use std::time::{Duration, Instant};
+
+/// Time since the first use of this clock in the program.
+pub fn host_clock() -> Duration {
+    static START: OnceLock<Instant> = OnceLock::new();
+    START.get_or_init(Instant::now).elapsed()
+}
 
 /// A packet-oriented XCP transport.
 pub trait Transport: Send {
@@ -15,6 +22,14 @@ pub trait Transport: Send {
     fn recv(&mut self, timeout: Duration) -> io::Result<Option<Vec<u8>>>;
     /// Human readable description for status lines.
     fn describe(&self) -> String;
+    /// The time that timeouts count in. A simulated server has its own.
+    fn now(&self) -> Duration {
+        host_clock()
+    }
+    /// When the packet last received arrived, on the same clock.
+    fn arrival(&self) -> Duration {
+        self.now()
+    }
 }
 
 /// Checksum appended to a framed message (XCP on SxI).
@@ -331,6 +346,7 @@ impl Transport for UdpTransport {
 
 // ---------------------------------------------------------------- Serial
 
+#[cfg(feature = "host")]
 /// XCP on SxI (UART / USB-CDC), e.g. an Arduino `Serial` port.
 pub struct SerialTransport {
     port: Box<dyn serialport::SerialPort>,
@@ -338,6 +354,7 @@ pub struct SerialTransport {
     name: String,
 }
 
+#[cfg(feature = "host")]
 impl SerialTransport {
     pub fn open(port: &str, baud: u32, framing: Framing) -> io::Result<Self> {
         let p = serialport::new(port, baud)
@@ -357,6 +374,7 @@ impl SerialTransport {
     }
 }
 
+#[cfg(feature = "host")]
 impl Transport for SerialTransport {
     fn send(&mut self, packet: &[u8]) -> io::Result<()> {
         let m = self.core.frame(packet);
@@ -391,6 +409,7 @@ impl Transport for SerialTransport {
 }
 
 /// List serial ports present on this machine.
+#[cfg(feature = "host")]
 pub fn list_serial_ports() -> Vec<String> {
     let mut v: Vec<String> = serialport::available_ports()
         .map(|l| l.into_iter().map(|p| p.port_name).collect())
@@ -426,6 +445,14 @@ pub struct CanFrame {
 pub trait CanDriver: Send {
     fn send(&mut self, frame: &CanFrame) -> io::Result<()>;
     fn recv(&mut self, timeout: Duration) -> io::Result<Option<CanFrame>>;
+    /// As [`Transport::now`].
+    fn now(&self) -> Duration {
+        host_clock()
+    }
+    /// As [`Transport::arrival`].
+    fn arrival(&self) -> Duration {
+        self.now()
+    }
 }
 
 /// XCP on CAN: one XCP packet per CAN frame, no header. No driver ships with
@@ -454,21 +481,27 @@ impl<D: CanDriver> Transport for CanTransport<D> {
         })
     }
     fn recv(&mut self, timeout: Duration) -> io::Result<Option<Vec<u8>>> {
-        let deadline = Instant::now() + timeout;
+        let deadline = self.driver.now() + timeout;
         loop {
-            let left = deadline.saturating_duration_since(Instant::now());
+            let left = deadline.saturating_sub(self.driver.now());
             match self.driver.recv(left)? {
                 Some(f) if f.id == self.rx_id && !f.data.is_empty() => return Ok(Some(f.data)),
                 Some(_) => {}
                 None => return Ok(None),
             }
-            if Instant::now() >= deadline {
+            if self.driver.now() >= deadline {
                 return Ok(None);
             }
         }
     }
     fn describe(&self) -> String {
         format!("can://tx={:X},rx={:X}", self.tx_id, self.rx_id)
+    }
+    fn now(&self) -> Duration {
+        self.driver.now()
+    }
+    fn arrival(&self) -> Duration {
+        self.driver.arrival()
     }
 }
 

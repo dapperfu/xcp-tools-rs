@@ -3,12 +3,18 @@ name = "xcp-proto"
 version = "0.11.0"
 edition = "2024"
 
+[features]
+default = ["host"]
+# CAN interfaces and serial ports of the computer. Off for a web page, which
+# brings its own transport.
+host = ["dep:xcp-host", "dep:serialport", "dep:libc"]
+
 [dependencies]
 # The packets of the protocol, shared with the Rust server.
 xcp-wire = { path = "../../server-reference/rust/xcp-wire" }
 # Waiting on sockets and the socketcand protocol, shared with it too.
-xcp-host = { path = "../../server-reference/rust/xcp-host" }
-serialport = { version = "4.10.1", default-features = false }
+xcp-host = { path = "../../server-reference/rust/xcp-host", optional = true }
+serialport = { version = "4.10.1", default-features = false, optional = true }
 
 [target.'cfg(target_os = "linux")'.dependencies]
-libc = "0.2"
+libc = { version = "0.2", optional = true }

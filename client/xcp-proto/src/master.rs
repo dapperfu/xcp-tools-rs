@@ -4,7 +4,7 @@ use crate::transport::Transport;
 use std::collections::VecDeque;
 use std::fmt;
 use std::io;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 use xcp_wire::{
     ByteOrder, Command, DaqElement, DaqElements, ErrorCode, PacketKind, ReplyError, Response,
 };
@@ -172,7 +172,7 @@ pub struct XcpMaster {
     connected: bool,
     pub timeout: Duration,
     /// DTO packets received while waiting for command responses or in [`XcpMaster::poll`].
-    dto_queue: VecDeque<(Instant, Vec<u8>)>,
+    dto_queue: VecDeque<(Duration, Vec<u8>)>,
     /// EV packets received (event code + payload).
     pub events: VecDeque<Vec<u8>>,
     /// Total commands sent / responses received (diagnostics).
@@ -234,9 +234,9 @@ impl XcpMaster {
         let command = packet[0];
         self.transport.send(packet)?;
         self.stats_commands += 1;
-        let deadline = Instant::now() + self.timeout;
+        let deadline = self.transport.now() + self.timeout;
         loop {
-            let left = deadline.saturating_duration_since(Instant::now());
+            let left = deadline.saturating_sub(self.transport.now());
             if left.is_zero() {
                 return Err(XcpError::Timeout { command });
             }
@@ -253,7 +253,7 @@ impl XcpMaster {
                 }
                 PacketKind::Event => self.events.push_back(p),
                 PacketKind::Service => {}
-                PacketKind::Daq(_) => self.dto_queue.push_back((Instant::now(), p)),
+                PacketKind::Daq(_) => self.dto_queue.push_back((self.transport.arrival(), p)),
             }
         }
     }
@@ -320,7 +320,9 @@ impl XcpMaster {
                         PacketKind::Event => self.events.push_back(p),
                         // a stray response
                         PacketKind::Response | PacketKind::Error | PacketKind::Service => {}
-                        PacketKind::Daq(_) => self.dto_queue.push_back((Instant::now(), p)),
+                        PacketKind::Daq(_) => {
+                            self.dto_queue.push_back((self.transport.arrival(), p))
+                        }
                     }
                     wait = Duration::ZERO;
                     if self.dto_queue.len() > 4096 {
@@ -333,7 +335,7 @@ impl XcpMaster {
     }
 
     /// Take one queued DTO packet (arrival time, raw packet including PID).
-    pub fn pop_dto(&mut self) -> Option<(Instant, Vec<u8>)> {
+    pub fn pop_dto(&mut self) -> Option<(Duration, Vec<u8>)> {
         self.dto_queue.pop_front()
     }
     pub fn clear_dto_queue(&mut self) {
