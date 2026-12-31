@@ -1,0 +1,178 @@
+# Builds the Windows installer and the Ubuntu .deb.
+#
+# A tag vX.Y.Z publishes both as a GitHub release and deletes all but the last
+# two releases. As every release has both packages, two of each kind remain.
+# A branch that changes the packaging, or a manual run, only builds and tests
+# them; they are then artifacts of the run.
+name: Release
+
+on:
+  push:
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+    branches: ['**']
+    # Not applied to tags.
+    paths: ['.github/workflows/release.yml', 'packaging/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  deb:
+    name: Build .deb
+    # The oldest supported Ubuntu: a program needs the glibc it was built with,
+    # or a newer one.
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # the packaging scripts read the tags
+      - name: Update Rust
+        run: rustup toolchain install stable --profile minimal && rustup default stable
+      - name: Build
+        run: |
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            name=$GITHUB_REF_NAME
+            export PKG_VERSION=${name#v}
+          else
+            name=$(git describe --tags --always)
+          fi
+          make deb
+          mkdir dist
+          mv build/deb/*.deb "dist/xcp-tools-$name-ubuntu-24.04-26.04-amd64.deb"
+          dpkg-deb --field dist/*.deb
+      - uses: actions/upload-artifact@v7
+        with:
+          name: deb
+          path: dist/*.deb
+          if-no-files-found: error
+
+  test-deb:
+    name: Install .deb on Ubuntu ${{ matrix.ubuntu }}
+    needs: deb
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        ubuntu: ['24.04', '26.04']
+    container: ubuntu:${{ matrix.ubuntu }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: deb
+      - name: Install and run
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y ./*.deb
+          # apt skips a recommended package it does not know: name it here.
+          for p in $(dpkg-query -W -f '${Recommends}' xcp-tools | tr -d ','); do
+            dpkg-query -W "$p"
+          done
+          for p in xcp-a2l xcp-client xcp_demo_c xcp-demo-rust; do
+            if ldd "$(command -v $p)" | grep 'not found'; then exit 1; fi
+          done
+          xcp-a2l --help
+          for p in xcp_demo_c xcp-demo-rust; do
+            test -s "/opt/xcp-tools/share/a2l/$p.a2l"
+          done
+
+  windows:
+    name: Build Windows installer
+    runs-on: windows-2025
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - name: Keep line endings
+        shell: pwsh
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          path-type: inherit # cargo and git of the runner
+          install: >-
+            make
+            mingw-w64-ucrt-x86_64-nsis
+            mingw-w64-ucrt-x86_64-cmake
+            mingw-w64-ucrt-x86_64-ninja
+            mingw-w64-ucrt-x86_64-gcc
+      - name: Update Rust
+        shell: pwsh
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+      - name: Build
+        run: |
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            name=$GITHUB_REF_NAME
+            export PKG_VERSION=${name#v}
+          else
+            name=$(git describe --tags --always)
+          fi
+          make win
+          mkdir dist
+          mv build/win/*-setup.exe "dist/xcp-tools-$name-windows-10-11-x64-setup.exe"
+      - name: Install, run and uninstall
+        shell: pwsh
+        run: |
+          $dir = 'C:\xcp-tools-test'
+          $setup = (Get-Item dist\*-setup.exe).FullName
+          $p = Start-Process $setup -ArgumentList '/S', "/D=$dir" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "The installer ended with $($p.ExitCode)" }
+          foreach ($exe in 'xcp-a2l', 'xcp-client', 'xcp-gui', 'xcp_demo_c', 'xcp-demo-rust') {
+            if (-not (Test-Path "$dir\bin\$exe.exe")) { throw "$exe.exe was not installed" }
+          }
+          & "$dir\bin\xcp-a2l.exe" --help
+          if ($LASTEXITCODE -ne 0) { throw "xcp-a2l ended with $LASTEXITCODE" }
+          Start-Process "$dir\share\xcp-tools\uninstall.exe" -ArgumentList '/S' -Wait
+          # The uninstaller goes on in a copy of itself.
+          for ($i = 0; (Test-Path $dir) -and $i -lt 30; $i++) { Start-Sleep 1 }
+          if (Test-Path $dir) { throw "The uninstaller left $dir" }
+      - uses: actions/upload-artifact@v7
+        with:
+          name: windows
+          path: dist/*.exe
+          if-no-files-found: error
+
+  release:
+    name: Publish
+    if: github.ref_type == 'tag'
+    needs: [deb, test-deb, windows]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency: release
+    defaults:
+      run:
+        shell: bash # with pipefail
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      KEEP: 2
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Publish the release
+        run: |
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" dist/* --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" dist/* --verify-tag \
+              --title "XCP Tools $GITHUB_REF_NAME" --generate-notes
+          fi
+      - name: Delete all but the last releases
+        run: |
+          # Their tags stay: they are the history of the source.
+          gh release list --exclude-drafts --limit 1000 --json tagName,publishedAt \
+            --jq "sort_by(.publishedAt) | reverse | .[$KEEP:] | .[].tagName" |
+          while read -r tag; do
+            gh release delete "$tag" --yes
+          done
