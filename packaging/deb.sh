@@ -11,6 +11,8 @@
 # prepends ${DEB_PREFIX}/bin for login shells.
 #
 # `make deb` sets DEB_PREFIX, DEB_DEST and CLIENT_DIR and runs this script.
+# PKG_VERSION is the package's version, by default that of the crates. A
+# release sets it from its tag, so that apt sees each release as an upgrade.
 #
 # A cross build (`make deb-rpi`, packaging/deb-rpi.sh) also sets DEB_ARCH,
 # STRIP and the paths of each binary and A2L (XCP_A2L_BIN, XCP_CLIENT_BIN,
@@ -62,6 +64,7 @@ if [ "$version" != "$client_version" ]; then
     echo "$pkg: xcp-a2l is $version and xcp-client is $client_version" >&2
     exit 1
 fi
+version=${PKG_VERSION:-$version}
 
 host_arch=$(dpkg --print-architecture)
 arch=${DEB_ARCH:-$host_arch}
