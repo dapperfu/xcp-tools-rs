@@ -18,6 +18,24 @@ void setup() { XCP_BEGIN(Serial); }          /* or TCP, or a CAN driver */
 void loop()  { XCP_POLL(); XCP_EVENT("10ms"); }
 ```
 
+## Downloads
+
+Ready-built packages are on the
+[releases page](https://github.com/dapperfu/xcp-tools-rs/releases):
+
+| System | File |
+| --- | --- |
+| Windows 10 and 11 (x64) | `xcp-tools-<tag>-windows-10-11-x64-setup.exe`, see [Windows programs and installer](#windows-programs-and-installer) |
+| Ubuntu 24.04 and 26.04 (amd64) | `xcp-tools-<tag>-ubuntu-24.04-26.04-amd64.deb`, installed with `sudo apt install ./<file>` |
+
+One `.deb` serves both Ubuntu versions: it is built on 24.04, and its
+dependencies are the same on 26.04. The installer is not signed, so Windows
+SmartScreen may ask before it runs.
+
+Pushing a tag `vX.Y.Z` builds, tests and publishes both packages
+([`release.yml`](.github/workflows/release.yml)). The last two releases are
+kept; older ones are deleted, their tags are not.
+
 ## What is here
 
 | Folder | Contents |
