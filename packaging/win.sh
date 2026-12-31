@@ -5,6 +5,8 @@
 # `make win` builds the programs, sets GUI_BUNDLE, CLIENT_DIR and WIN_DEST and
 # runs this script. It needs, from MSYS2, NSIS, CMake and a C compiler:
 # `pacman -S mingw-w64-ucrt-x86_64-{nsis,cmake,ninja,gcc}`.
+# PKG_VERSION (X.Y.Z) is the installer's version, by default that of the crates;
+# a release sets it from its tag.
 set -eu
 
 root=$(CDPATH= cd -- "$(dirname "$0")/.." && pwd)
@@ -54,6 +56,7 @@ for pair in server-c:xcp_demo_c server-rust:xcp-demo-rust; do
 done
 
 version=$(tr -d '\r' < "$client/xcp-gui/Cargo.toml" | sed -n 's/^version = "\(.*\)"/\1/p' | head -n 1)
+version=${PKG_VERSION:-$version}
 # Named like the .deb: xcp-tools-<tag>_<date><time>[+dirty]-setup.exe
 tag=$(git -C "$root" describe --tags --abbrev=0 2>/dev/null || echo "v$version")
 stamp=$(date +%Y%m%d%H%M%S)
