@@ -50,7 +50,12 @@ pub fn symbols_from_elf(path: &Path) -> Result<Vec<RawSymbol>, String> {
 /// annotated variables are returned.
 pub fn read_elf(path: &Path, all: bool) -> Result<ElfInfo, String> {
     let data = fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
-    let file = object::File::parse(&*data).map_err(|e| format!("{}: {e}", path.display()))?;
+    read_elf_data(&data, all).map_err(|e| format!("{}: {e}", path.display()))
+}
+
+/// The same for an ELF file in memory.
+pub fn read_elf_data(data: &[u8], all: bool) -> Result<ElfInfo, String> {
+    let file = object::File::parse(data).map_err(|e| e.to_string())?;
     let mut info = ElfInfo {
         little_endian: file.is_little_endian(),
         ..ElfInfo::default()

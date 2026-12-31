@@ -20,7 +20,7 @@ mod mapfile;
 mod parse;
 pub mod transport;
 
-pub use dwarf::{ElfInfo, Variable, read_elf, symbols_from_elf};
+pub use dwarf::{ElfInfo, Variable, read_elf, read_elf_data, symbols_from_elf};
 pub use folder::{BuildFiles, find_build, find_builds};
 pub use mapfile::{MapInfo, parse_map, symbols_from_map, symbols_from_nm};
 
@@ -412,10 +412,9 @@ pub fn load_paths(
 
 /// Purpose: The image's XCP transports, for XCP_ON_CAN / XCP_ON_SCI / PROTOCOL_LAYER.
 /// Reference: Req: XCP-014-1 (simulink_DEVKIT-MPC5744P reqs/sss/SSS-003)
-fn read_transports(path: &Path) -> Result<Vec<transport::Transport>, String> {
-    let data = fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
-    let file = object::File::parse(&*data).map_err(|e| format!("{}: {e}", path.display()))?;
-    transport::read_transports(&file).map_err(|e| format!("{}: {e}", path.display()))
+fn read_transports(data: &[u8]) -> Result<Vec<transport::Transport>, String> {
+    let file = object::File::parse(data).map_err(|e| e.to_string())?;
+    transport::read_transports(&file)
 }
 
 /// Purpose: Overlay CHARACTERISTIC min/max from `dk_xcp_limits` when that table is linked.
@@ -423,10 +422,9 @@ fn read_transports(path: &Path) -> Result<Vec<transport::Transport>, String> {
 /// Assumptions: Table addresses are the calibration object addresses in the same ELF.
 /// Constraints: A missing table leaves the datatype range in place.
 /// Reference: Req: SRS011, IRS012, plans/20261225_014957_library-tofix-closeout.md
-fn apply_limit_table(module: &mut Module, path: &Path) -> Result<(), String> {
-    let data = fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
-    let file = object::File::parse(&*data).map_err(|e| format!("{}: {e}", path.display()))?;
-    let table = limits::read_limits(&file).map_err(|e| format!("{}: {e}", path.display()))?;
+fn apply_limit_table(module: &mut Module, data: &[u8]) -> Result<(), String> {
+    let file = object::File::parse(data).map_err(|e| e.to_string())?;
+    let table = limits::read_limits(&file)?;
     if table.is_empty() {
         return Ok(());
     }
@@ -479,6 +477,46 @@ fn make_unique(symbols: &mut [RawSymbol], warnings: &mut Vec<String>) {
     }
 }
 
+/// An A2L name for the image `stem`.
+fn module_name(stem: &str) -> String {
+    stem.chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '_' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect()
+}
+
+/// The module of an ELF file that has been read into `info`.
+fn module_from_info(
+    name: &str,
+    info: ElfInfo,
+    data: &[u8],
+    warnings: &mut Vec<String>,
+) -> Result<Module, String> {
+    if !info.annotated {
+        warnings.push("no XCP_MEAS / XCP_CAL records in the ELF: every variable with debug info is listed, writable ones as MEASUREMENT, constants as CHARACTERISTIC".into());
+    }
+    let mut symbols: Vec<RawSymbol> = info.variables.into_iter().flat_map(|v| v.leaves).collect();
+    make_unique(&mut symbols, warnings);
+    let mut module = module_with_events(name, &symbols, &info.events);
+    module.little_endian = info.little_endian;
+    module.transports = read_transports(data)?;
+    Ok(module)
+}
+
+/// What [`generate`] makes of an ELF file alone, for one that is in memory.
+pub fn generate_from_elf(name: &str, data: &[u8]) -> Result<Generated, String> {
+    let info = read_elf_data(data, false)?;
+    let mut warnings = info.warnings.clone();
+    let mut module = module_from_info(&module_name(name), info, data, &mut warnings)?;
+    apply_limit_table(&mut module, data)?;
+    Ok(Generated { module, warnings })
+}
+
 pub fn generate(opts: &Options) -> Result<Generated, String> {
     let Options {
         map,
@@ -521,19 +559,15 @@ pub fn generate(opts: &Options) -> Result<Generated, String> {
         .and_then(|p| p.file_stem())
         .and_then(|s| s.to_str())
         .unwrap_or("ecu");
-    let name: String = stem
-        .chars()
-        .map(|c| {
-            if c.is_ascii_alphanumeric() || c == '_' {
-                c
-            } else {
-                '_'
-            }
-        })
-        .collect();
+    let name = module_name(stem);
+    let in_elf = |e: String| format!("{}: {e}", elf.unwrap_or(Path::new("")).display());
+    let image = match elf {
+        Some(path) => fs::read(path).map_err(|e| in_elf(e.to_string()))?,
+        None => Vec::new(),
+    };
 
-    let mut module = if let Some(path) = elf {
-        let info = read_elf(path, all)?;
+    let mut module = if elf.is_some() {
+        let info = read_elf_data(&image, all).map_err(in_elf)?;
         warnings.extend(info.warnings.iter().cloned());
         // The ELF is the image; a map or nm listing that places a variable
         // elsewhere belongs to another link.
@@ -587,16 +621,7 @@ pub fn generate(opts: &Options) -> Result<Generated, String> {
                 stale.len()
             ));
         }
-        if !info.annotated {
-            warnings.push("no XCP_MEAS / XCP_CAL records in the ELF: every variable with debug info is listed, writable ones as MEASUREMENT, constants as CHARACTERISTIC".into());
-        }
-        let mut symbols: Vec<RawSymbol> =
-            info.variables.into_iter().flat_map(|v| v.leaves).collect();
-        make_unique(&mut symbols, &mut warnings);
-        let mut module = module_with_events(&name, &symbols, &info.events);
-        module.little_endian = info.little_endian;
-        module.transports = read_transports(path)?;
-        module
+        module_from_info(&name, info, &image, &mut warnings).map_err(in_elf)?
     } else {
         let mut parts = Vec::new();
         if let Some(info) = &map_info {
@@ -686,8 +711,8 @@ pub fn generate(opts: &Options) -> Result<Generated, String> {
             }
         }
     }
-    if let Some(path) = elf {
-        apply_limit_table(&mut module, path)?;
+    if elf.is_some() {
+        apply_limit_table(&mut module, &image).map_err(in_elf)?;
     }
     Ok(Generated { module, warnings })
 }

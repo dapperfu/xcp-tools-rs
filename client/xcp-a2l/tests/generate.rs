@@ -5,7 +5,7 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use xcp_a2l::{Module, Options, generate};
+use xcp_a2l::{Module, Options, generate, generate_from_elf};
 
 /// What the servers' own builds use to keep a Windows image at its link
 /// addresses, below 4 GiB.
@@ -258,4 +258,25 @@ fn map_alone_gives_addresses_and_sizes() {
         assert_eq!(alone.module.measurement("fx_table").unwrap().length, 16);
     }
     assert!(alone.warnings.iter().any(|w| w.contains("no ELF")));
+}
+
+#[test]
+fn an_elf_in_memory_gives_the_same_module() {
+    let Some(built) = build("in_memory", &[], false) else {
+        eprintln!("no C compiler for a non-PIE host program, skipped");
+        return;
+    };
+    let from_file = generate(&Options {
+        map: None,
+        elf: Some(&built.elf),
+        sym: None,
+        a2l: None,
+        all: false,
+    })
+    .unwrap();
+    let data = std::fs::read(&built.elf).unwrap();
+    let from_memory = generate_from_elf("in_memory", &data).unwrap();
+    assert!(!from_memory.module.measurements.is_empty());
+    assert_eq!(from_memory.module, from_file.module);
+    assert!(generate_from_elf("x", b"no elf").is_err());
 }
