@@ -93,6 +93,7 @@
   figure img { width: 100%; border-radius: 12px; border: 1px solid var(--line); box-shadow: 0 6px 24px rgba(31, 42, 55, 0.12); }
   figcaption { margin-top: 8px; color: var(--muted); font-size: 0.95rem; }
   footer { text-align: center; padding: 32px; color: var(--muted); font-size: 0.9rem; }
+  #download h2::before { background: var(--mint); }
   #logos h2::before { background: var(--coral); }
   .logos { display: flex; flex-wrap: wrap; gap: 16px; justify-content: center; align-items: center; }
   .logos a { display: block; }
@@ -111,6 +112,7 @@
   <a href="#project">This project</a>
   <a href="#tools">The tools</a>
   <a href="#screens">Screenshots</a>
+  <a href="#download">Download</a>
   <a href="#start">Try it</a>
   <a href="#logos">Logos</a>
 </nav>
@@ -246,6 +248,23 @@ void loop()  { XCP_POLL(); XCP_EVENT("10ms"); }</code></pre>
     <img src="img/xcp-client-server-rust.png" alt="xcp-client Measure tab plotting sine, square and sawtooth from the Rust demo server">
     <figcaption>Connected to <strong>server-rust</strong>, the same demo on the Rust reference core (<code>make run-demo-rust</code>, then <code>make run-client-rust</code>).</figcaption>
   </figure>
+</section>
+
+<section id="download">
+  <h2>Download</h2>
+  <p>Ready-built packages are on the <a href="https://github.com/dapperfu/xcp-tools-rs/releases">releases page</a> on GitHub.</p>
+  <div class="grid">
+    <div class="card">
+      <span class="tag t-pc">Windows 10 and 11</span>
+      <h3><a href="https://github.com/dapperfu/xcp-tools-rs/releases">Installer (x64)</a></h3>
+      <p><code>…-windows-10-11-x64-setup.exe</code> installs the PC tools and both demo servers, without administrator rights. It is not signed, so SmartScreen may ask before it runs.</p>
+    </div>
+    <div class="card">
+      <span class="tag t-pc">Ubuntu 24.04 and 26.04</span>
+      <h3><a href="https://github.com/dapperfu/xcp-tools-rs/releases">.deb package (amd64)</a></h3>
+      <p><code>…-ubuntu-24.04-26.04-amd64.deb</code> is one package for both versions. Install it with <code>sudo apt install ./&lt;file&gt;</code>.</p>
+    </div>
+  </div>
 </section>
 
 <section id="start">
