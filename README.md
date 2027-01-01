@@ -44,16 +44,38 @@ kept; older ones are deleted, their tags are not.
 | [`server-reference/c/`](server-reference/c) | The XCP server (slave) in portable C99, with no heap and no OS required: memory read and write, one calibration page, dynamic DAQ lists with timestamps. Ports for Arduino (serial, UDP), ESP32 (TCP), FreeRTOS, bare metal, POSIX (TCP and UDP), Linux SocketCAN, and socketcand on Linux and Windows. It is laid out as an Arduino and PlatformIO library (`library.properties`, `library.json`), with examples in `server-reference/c/examples` and host tests in `server-reference/c/tests`. |
 | [`server-reference/c/CONTRACT.md`](server-reference/c/CONTRACT.md) | The wire contract between server and client: framing per transport, the commands and their answers, DAQ packet layout, the annotation macros. |
 | [`server-reference/rust/`](server-reference/rust) | The same server in Rust (`no_std`, no heap): crates `xcp-server`, `xcp-wire`, `xcp-host` and `xcp-server-macros`, with `#[measurement]` and `#[calibration]` in place of the C macros, and transports for `embedded-can`, `embedded-io`, TCP, UDP, SocketCAN and socketcand. It is tested against the C core. See its [README](server-reference/rust/README.md). |
-| [`client/xcp-proto`](client/xcp-proto) | Rust library: the XCP master over TCP, serial, SocketCAN and socketcand, DAQ decoding, and a mock server for tests. Its packets are those of `server-reference/rust/xcp-wire`, the crate the Rust server uses. |
+| [`client/xcp-proto`](client/xcp-proto) | Rust library: the XCP master over TCP, serial, SocketCAN and socketcand, DAQ decoding, flash programming, and a mock server for tests. Its packets are those of `server-reference/rust/xcp-wire`, the crate the Rust server uses. |
 | [`client/xcp-a2l`](client/xcp-a2l) | Rust library and command line tool that writes the A2L file of a firmware build from its ELF file (DWARF types, the `xcp_symbols` section), linker map and `nm` listing. Also reads the A2L subset the client needs. |
-| [`client/xcp-client`](client/xcp-client) | Rust desktop application (egui): connect, list and plot measurements, edit calibrations, set up DAQ, and a command log. Without its `desktop` feature it is a library that runs in a web page, over a transport of that page. |
+| [`client/xcp-client`](client/xcp-client) | Rust desktop application (egui): connect, list and plot measurements, edit calibrations, set up DAQ, flash servers that offer it, and a command log. Without its `desktop` feature it is a library that runs in a web page, over a transport of that page. |
 | [`client/xcp-gui`](client/xcp-gui) | Rust desktop application (egui): a front end that runs `xcp-a2l`, `xcp-client` and the demo servers from forms and shows their output. `make gui` puts those programs inside it, so that `xcp-gui` works as a single file. |
 | [`plans/`](plans) | The plan the first version was built from, with what is in and out of scope, and the plan of the Rust server. |
 | [`UPDATES.md`](UPDATES.md) | Back-ported history of the reconstructed 0.x feature versions, from the first working build. |
 | [`reference/`](reference) | Public documents on the protocol: the AUTOSAR XCP specification and the table of contents of the ASAM protocol layer standard. |
 
-Not included: STIM, flash programming (PGM), seed and key, and Vector XL
-hardware.
+Not included: STIM, seed and key, and Vector XL hardware. The client can flash
+a server (PGM), but the servers here cannot be flashed.
+
+## Flashing
+
+`xcp-client` programs the flash of any XCP server that sets the PGM bit in its
+CONNECT response, such as a boot loader. The **Flash** tab takes an Intel HEX,
+S-record, ELF or binary file, shows which sectors it will erase, and asks
+before it starts. Without a window:
+
+```bash
+xcp-client --headless --transport tcp --target 192.168.0.10:5555 --flash firmware.hex
+```
+
+It erases the sectors the file lies in, programs them, reads them back and
+restarts the server. Sectors are erased whole, including what the file does not
+fill. If the run fails after the erasure has begun, the server is not
+restarted, so that it can be flashed again. `--no-verify` and `--no-reset` leave
+out the last two steps, and a `.bin` file needs `--flash-address`.
+
+A server is refused, before anything is erased, when its flash is locked with
+seed and key, when it needs compressed or encrypted data or the functional
+access mode, or when the file does not fit its sectors. The simulator can be
+flashed, to try this without hardware.
 
 ## Building
 
