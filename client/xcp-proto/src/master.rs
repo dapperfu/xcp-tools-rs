@@ -12,6 +12,9 @@ use xcp_wire::{
 /// The command codes and the packet identifiers, from `xcp-wire`.
 pub use xcp_wire::{cmd, pid};
 
+/// Event code of EV_CMD_PENDING.
+const EV_CMD_PENDING: u8 = 0x05;
+
 /// Name of an XCP error code (ERR_*).
 pub fn error_name(code: u8) -> &'static str {
     ErrorCode::from_code(code).map_or("ERR_UNKNOWN_CODE", ErrorCode::name)
@@ -200,6 +203,14 @@ impl XcpMaster {
     pub fn is_connected(&self) -> bool {
         self.connected
     }
+    /// The server has ended the connection by itself.
+    pub(crate) fn set_disconnected(&mut self) {
+        self.connected = false;
+    }
+    /// The time of the transport.
+    pub(crate) fn now(&self) -> Duration {
+        self.transport.now()
+    }
     pub fn transport_name(&self) -> String {
         self.transport.describe()
     }
@@ -234,7 +245,7 @@ impl XcpMaster {
         let command = packet[0];
         self.transport.send(packet)?;
         self.stats_commands += 1;
-        let deadline = self.transport.now() + self.timeout;
+        let mut deadline = self.transport.now() + self.timeout;
         loop {
             let left = deadline.saturating_sub(self.transport.now());
             if left.is_zero() {
@@ -250,6 +261,10 @@ impl XcpMaster {
                         command,
                         code: p.get(1).copied().unwrap_or(ErrorCode::Generic.code()),
                     });
+                }
+                // The server needs longer: the timeout starts again.
+                PacketKind::Event if p.get(1) == Some(&EV_CMD_PENDING) => {
+                    deadline = self.transport.now() + self.timeout;
                 }
                 PacketKind::Event => self.events.push_back(p),
                 PacketKind::Service => {}
@@ -299,7 +314,7 @@ impl XcpMaster {
         self.request(&command).map(|_| ())
     }
 
-    fn expect_len(command: u8, r: &[u8], n: usize) -> Result<()> {
+    pub(crate) fn expect_len(command: u8, r: &[u8], n: usize) -> Result<()> {
         if r.len() < n {
             return Err(XcpError::Malformed {
                 command,
@@ -751,7 +766,8 @@ impl XcpMaster {
         self.request(&Command::GetDaqListInfo { daq })
     }
 
-    /// PROGRAM_START through PROGRAM_VERIFY. This slave does not offer PGM.
+    /// PROGRAM_START through PROGRAM_VERIFY, for servers that offer PGM. The
+    /// module [`crate::pgm`] has these commands one by one.
     pub fn program_command(&mut self, command: u8, payload: &[u8]) -> Result<Vec<u8>> {
         self.request(&Command::Program {
             code: command,
@@ -888,6 +904,13 @@ mod tests {
         assert_eq!(m.pop_dto().unwrap().1, vec![0x00, 0xAA]);
         assert!(matches!(m.get_status(), Err(XcpError::Timeout { .. })));
         assert_eq!(error_name(0x22), "ERR_OUT_OF_RANGE");
+    }
+
+    #[test]
+    fn a_pending_command_is_waited_for() {
+        let (mut m, _) = master(vec![vec![0xFD, 0x05], vec![0xFF]]);
+        m.set_mta(0, 0).unwrap();
+        assert!(m.events.is_empty());
     }
 
     #[test]

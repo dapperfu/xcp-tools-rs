@@ -3,11 +3,13 @@
 //! * [`transport`] – TCP / UDP / serial transports and framing
 //! * [`master`] – command layer (CONNECT, UPLOAD, DOWNLOAD, DAQ commands...)
 //! * [`daq`] – DAQ list planning and DTO stream decoding
+//! * [`pgm`] – flash programming
 //! * [`mock`] – an in-process XCP slave used for tests and the GUI simulator
 
 pub mod daq;
 pub mod master;
 pub mod mock;
+pub mod pgm;
 #[cfg(feature = "host")]
 pub mod socketcan;
 pub mod transport;
