@@ -12,6 +12,7 @@ use xcp_a2l::{Measurement, Module, datatype_size};
 use xcp_proto::daq::{DaqDecoder, DaqPlan, DaqSignal};
 use xcp_proto::{Transport, XcpMaster};
 
+use crate::flash::{FlashForm, FlashJob, Flashing};
 use crate::record::Recorder;
 
 pub enum Command {
@@ -43,6 +44,8 @@ pub enum Command {
         address: Option<u32>,
         size: Option<usize>,
     },
+    /// Program the flash of the server.
+    Flash(FlashJob),
 }
 
 pub struct Shared {
@@ -64,6 +67,7 @@ pub struct Shared {
     pub cal_read: Vec<Option<f64>>,
     /// Bumped each time `cal_read` is refreshed.
     pub cal_gen: u64,
+    pub flash: Flashing,
 }
 
 /// Editable CONNECT settings: the CTO/DTO CAN identifiers and the mode byte.
@@ -99,6 +103,8 @@ pub struct Session {
     pub cal_text: HashMap<usize, String>,
     /// `Shared::cal_gen` last copied into `cal_text`.
     pub cal_gen: u64,
+    /// The Flash tab.
+    pub flash: FlashForm,
 }
 
 impl Session {
@@ -137,6 +143,7 @@ impl Session {
             recording: None,
             cal_read: Vec::new(),
             cal_gen: 0,
+            flash: Flashing::default(),
         }));
         let (tx, rx) = channel();
         let worker = Worker::new(rx, Arc::clone(&shared), open);
@@ -155,6 +162,7 @@ impl Session {
             axes: Vec::new(),
             cal_text: HashMap::new(),
             cal_gen: 0,
+            flash: FlashForm::default(),
         }
     }
 
@@ -369,7 +377,9 @@ impl Worker {
                                         .ok()
                                         .map(|d| m.get_daq_events(&d))
                                         .unwrap_or_default();
+                                    let flash = crate::flash::read_info(&mut m);
                                     let mut g = shared.lock().unwrap();
+                                    g.flash.info = flash;
                                     g.status = format!(
                                         "connected {kind} CTO {} DTO {} id {id}",
                                         info.max_cto, info.max_dto
@@ -441,6 +451,18 @@ impl Worker {
                     match read_one(m, module, name.as_deref(), address, size) {
                         Ok(line) => shared.lock().unwrap().log(line),
                         Err(e) => shared.lock().unwrap().log(format!("read: {e}")),
+                    }
+                }
+                Command::Flash(job) => {
+                    if let (Some(m), true) = (master.as_mut(), decoder.is_some()) {
+                        let _ = DaqPlan::stop(m);
+                        *decoder = None;
+                        rec.stop(shared);
+                        shared.lock().unwrap().daq_running = false;
+                    }
+                    if crate::flash::run(master.as_mut(), &job, shared) {
+                        *master = None;
+                        shared.lock().unwrap().status = "disconnected".into();
                     }
                 }
                 Command::Start { selected } => {

@@ -61,16 +61,18 @@ pub enum Tab {
     Table,
     Calibrate,
     Daq,
+    Flash,
     Log,
 }
 
 impl Tab {
-    const ALL: [Tab; 6] = [
+    const ALL: [Tab; 7] = [
         Tab::Connect,
         Tab::Measure,
         Tab::Table,
         Tab::Calibrate,
         Tab::Daq,
+        Tab::Flash,
         Tab::Log,
     ];
 
@@ -81,6 +83,7 @@ impl Tab {
             Tab::Table => "Table",
             Tab::Calibrate => "Calibrate",
             Tab::Daq => "DAQ",
+            Tab::Flash => "Flash",
             Tab::Log => "Log",
         }
     }
@@ -109,6 +112,7 @@ impl TabViewer for Viewer<'_> {
             Tab::Table => table_ui(ui, self.app),
             Tab::Calibrate => cal_ui(ui, self.app),
             Tab::Daq => daq_ui(ui, self.app),
+            Tab::Flash => crate::flash_ui::flash_ui(ui, self.app),
             Tab::Log => log_ui(ui, self.app),
         }
     }

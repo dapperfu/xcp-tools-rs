@@ -3,6 +3,8 @@
 //! this computer. Without the `desktop` feature the same code runs in a web
 //! page, where the program around it provides the transport.
 
+pub mod flash;
+mod flash_ui;
 #[cfg(feature = "desktop")]
 pub mod host;
 pub mod image;

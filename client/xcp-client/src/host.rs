@@ -3,7 +3,7 @@
 use std::time::Duration;
 
 use xcp_proto::SocketCan;
-use xcp_proto::mock::{MockConfig, MockTransport};
+use xcp_proto::mock::{MockConfig, MockSlave, MockTransport};
 use xcp_proto::transport::{CanTransport, Framing, SerialTransport, TcpTransport, Transport};
 
 use crate::session::{ConnectOpts, Session};
@@ -31,7 +31,9 @@ pub fn open_transport(
             };
             Ok(Box::new(t))
         }
-        _ => Ok(Box::new(MockTransport::new(MockConfig::default()))),
+        _ => Ok(Box::new(MockTransport::of(MockSlave::flashable(
+            MockConfig::default(),
+        )))),
     }
 }
 
