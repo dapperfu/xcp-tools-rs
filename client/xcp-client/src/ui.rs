@@ -10,6 +10,10 @@ use xcp_a2l::{Characteristic, Module, datatype_size};
 use crate::host::load_module;
 use crate::session::{Command, Session, simulator_module};
 
+/// Limits of [`XcpApp::window_s`].
+pub const MIN_WINDOW_S: f64 = 0.01;
+pub const MAX_WINDOW_S: f64 = 600.0;
+
 pub struct XcpApp {
     pub dock: DockState<Tab>,
     /// The sessions use the interfaces and files of this computer, so that
@@ -131,7 +135,7 @@ impl XcpApp {
             sessions,
             active: 0,
             auto_scroll: true,
-            window_s: 5.0,
+            window_s: 1.0,
             record: false,
             record_file: "{date}_{time}_Demo.mf4".into(),
             record_dir: ".".into(),
@@ -611,29 +615,38 @@ fn measure_ui(ui: &mut egui::Ui, app: &mut XcpApp) {
 /// group stays together and the strip wraps onto more rows when narrow.
 fn measure_controls(ui: &mut egui::Ui, app: &mut XcpApp) {
     ui.horizontal_wrapped(|ui| {
-        // View: time window and history depth.
+        // View: the time scale and how long samples are kept, both in seconds.
         ui.horizontal(|ui| {
             ui.checkbox(&mut app.auto_scroll, "Auto scroll");
             ui.add_enabled(
                 app.auto_scroll,
                 egui::DragValue::new(&mut app.window_s)
-                    .range(0.5..=600.0)
-                    .speed(0.5)
+                    .range(MIN_WINDOW_S..=MAX_WINDOW_S)
+                    .speed(0.05)
+                    .max_decimals(3)
                     .suffix(" s"),
-            );
-            ui.label("Samples");
-            let mut max = app.sessions[app.active].shared.lock().unwrap().max_samples;
+            )
+            .on_hover_text("Time scale: seconds across the plot");
+            ui.label("History");
+            let mut keep = app.sessions[app.active].shared.lock().unwrap().history_s;
             if ui
                 .add(
-                    egui::DragValue::new(&mut max)
-                        .range(10..=1_000_000)
-                        .speed(10),
+                    egui::DragValue::new(&mut keep)
+                        .range(1.0..=3600.0)
+                        .speed(1.0)
+                        .suffix(" s"),
                 )
-                .on_hover_text("Samples kept per measurement")
+                .on_hover_text("Seconds of samples kept per measurement")
                 .changed()
             {
                 for s in &app.sessions {
-                    s.shared.lock().unwrap().max_samples = max;
+                    s.shared.lock().unwrap().history_s = keep;
+                }
+            }
+            // The plot cannot show more than is kept.
+            if app.window_s > keep {
+                for s in &app.sessions {
+                    s.shared.lock().unwrap().history_s = app.window_s;
                 }
             }
         });
@@ -800,10 +813,33 @@ fn axis_title(short: &str) -> &'static str {
     }
 }
 
+/// The points from time `x0` on, and the one before, where the line comes from.
+fn since(pts: &[[f64; 2]], x0: f64) -> &[[f64; 2]] {
+    &pts[pts.partition_point(|p| p[0] < x0).saturating_sub(1)..]
+}
+
 /// Plot every signal on the axes ticked for it. Each axis maps its own
 /// autoscaled value range onto the plot's 0..1 height, so signals with
 /// different scales share one time axis; an axis with no signal is hidden.
 fn measure_plot(ui: &mut egui::Ui, app: &mut XcpApp, modules: &[(usize, Module)]) {
+    let auto_scroll = app.auto_scroll;
+    let window_s = app.window_s;
+    // The newest sample of any plotted signal: the right edge while following.
+    let latest = modules
+        .iter()
+        .flat_map(|(k, _)| {
+            let s = &app.sessions[*k];
+            let g = s.shared.lock().unwrap();
+            let last = |(i, on): (usize, &[bool; 4])| {
+                let t = g.samples.get(&i)?.last()?[0];
+                on.contains(&true).then_some(t)
+            };
+            s.axes.iter().enumerate().filter_map(last).collect::<Vec<f64>>()
+        })
+        .reduce(f64::max);
+    let follow = latest
+        .filter(|_| auto_scroll)
+        .map(|t| ((t - window_s).max(0.0), t.max(window_s)));
     // (axis, line name, points) for every ticked signal with samples.
     let mut lines: Vec<(usize, String, Vec<[f64; 2]>)> = Vec::new();
     for (k, module) in modules {
@@ -816,22 +852,14 @@ fn measure_plot(ui: &mut egui::Ui, app: &mut XcpApp, modules: &[(usize, Module)]
             };
             for (a, (short, _)) in AXES.iter().enumerate() {
                 if s.axes[i][a] {
-                    lines.push((a, format!("{stem}:{} [{short}]", m.name), pts.clone()));
+                    let pts = follow.map_or(&pts[..], |(x0, _)| since(pts, x0));
+                    lines.push((a, format!("{stem}:{} [{short}]", m.name), pts.to_vec()));
                 }
             }
         }
     }
-    let latest = lines
-        .iter()
-        .filter_map(|(_, _, pts)| pts.last().map(|p| p[0]))
-        .reduce(f64::max);
-    let auto_scroll = app.auto_scroll;
-    let window_s = app.window_s;
     // Time span the axes autoscale over: the followed window, else last frame's view.
-    let span = match (auto_scroll, latest) {
-        (true, Some(t)) => Some(((t - window_s).max(0.0), t.max(window_s))),
-        _ => app.view_x,
-    };
+    let span = follow.or(app.view_x);
     let mut ranges: [Option<(f64, f64)>; 4] = [None; 4];
     for (a, _, pts) in &lines {
         for p in pts {
@@ -1141,4 +1169,18 @@ fn record_path(app: &XcpApp) -> String {
         .join(&app.record_file)
         .display()
         .to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::since;
+
+    #[test]
+    fn a_followed_window_starts_one_point_early() {
+        let pts: Vec<[f64; 2]> = (0..10).map(|i| [f64::from(i), 0.0]).collect();
+        assert_eq!(since(&pts, 7.5)[0][0], 7.0);
+        assert_eq!(since(&pts, 0.0).len(), 10);
+        assert_eq!(since(&pts, 99.0).len(), 1);
+        assert!(since(&[], 1.0).is_empty());
+    }
 }

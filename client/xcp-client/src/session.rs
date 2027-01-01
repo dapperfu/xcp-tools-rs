@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex};
-#[cfg(feature = "desktop")]
+#[cfg(not(target_arch = "wasm32"))]
 use std::thread;
 use std::time::Duration;
 
@@ -57,10 +57,12 @@ pub struct Shared {
     pub events: Vec<String>,
     pub daq_lines: Vec<String>,
     pub daq_running: bool,
-    /// Transport time of the first sample.
+    /// Transport time that is 0 s on the time axis.
     pub t0: Option<Duration>,
-    /// Samples kept per measurement; older ones are dropped.
-    pub max_samples: usize,
+    /// What `t0` is after a connect. None: the time of the first sample.
+    pub origin: Option<Duration>,
+    /// Seconds of samples kept per measurement; older ones are dropped.
+    pub history_s: f64,
     /// File currently being recorded, if any.
     pub recording: Option<String>,
     /// Characteristic values read from the server on connect.
@@ -112,7 +114,14 @@ impl Session {
     #[cfg(feature = "desktop")]
     #[allow(clippy::new_without_default)]
     pub fn new() -> Session {
-        let mut s = Session::in_step(Box::new(crate::host::open_transport));
+        Session::threaded(Box::new(crate::host::open_transport))
+    }
+
+    /// A session with a worker thread. `open` makes the transport on each
+    /// connect, and runs in that thread.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn threaded(open: Opener) -> Session {
+        let mut s = Session::in_step(open);
         if let Some(mut worker) = s.worker.take() {
             let pause = Duration::from_millis(20);
             thread::spawn(move || {
@@ -139,7 +148,8 @@ impl Session {
             daq_lines: Vec::new(),
             daq_running: false,
             t0: None,
-            max_samples: 10_000,
+            origin: None,
+            history_s: 60.0,
             recording: None,
             cal_read: Vec::new(),
             cal_gen: 0,
@@ -306,7 +316,7 @@ impl Worker {
     }
 
     /// Whether DAQ runs, so that `step` waits for samples.
-    #[cfg(feature = "desktop")]
+    #[cfg(not(target_arch = "wasm32"))]
     fn acquiring(&self) -> bool {
         self.master.is_some() && self.decoder.is_some()
     }
@@ -416,7 +426,7 @@ impl Worker {
                                     g.cal_gen += 1;
                                     g.module = Some(*loaded);
                                     g.daq_running = false;
-                                    g.t0 = None;
+                                    g.t0 = g.origin;
                                     g.samples.clear();
                                 }
                                 Err(e) => {
@@ -564,16 +574,22 @@ impl Worker {
                     let v = decode_value(&s.data, &dtype, le);
                     g.values.insert(s.id, v);
                     rec.write(s.id, t, v, &mut g);
-                    let max = g.max_samples;
+                    let oldest = t - g.history_s;
                     let series = g.samples.entry(s.id).or_default();
                     series.push([t, v]);
-                    if series.len() > max {
-                        series.drain(0..series.len() - max);
-                    }
+                    trim(series, oldest);
                 }
             }
         }
         true
+    }
+}
+
+/// Drops the samples from before `oldest`, in seconds. It waits until they are
+/// an eighth of all, as each time moves the rest.
+fn trim(series: &mut Vec<[f64; 2]>, oldest: f64) {
+    if series.get(series.len() / 8).is_some_and(|p| p[0] < oldest) {
+        series.drain(..series.partition_point(|p| p[0] < oldest));
     }
 }
 
