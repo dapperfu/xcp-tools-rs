@@ -1,0 +1,13 @@
+# Flash a server that offers it (PGM), without a window. Put firmware.hex
+# next to this file. For a .bin file also set address.
+#
+#   xcp-client --headless --config flash.toml
+headless = true
+
+[connection]
+transport = "tcp"
+target    = "127.0.0.1:5555"
+connect   = true
+
+[flash]
+file = "firmware.hex"

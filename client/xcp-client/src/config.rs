@@ -32,6 +32,12 @@
 //! # address = "0x1000"
 //! # size    = 4
 //!
+//! [flash]                    # program the flash of the server, and nothing else
+//! file    = "firmware.hex"   # Intel HEX, S-record, ELF or .bin; relative to this file
+//! address = 0x08000000       # .bin only: where it goes
+//! verify  = true             # read back and compare
+//! reset   = true             # restart the server afterwards
+//!
 //! [stop]
 //! after_s = 60               # stop DAQ, close the file, then exit (headless)
 //! ```
@@ -54,6 +60,7 @@ pub struct Config {
     pub write: Vec<Write>,
     #[serde(default)]
     pub read: Vec<Read>,
+    pub flash: Option<Flash>,
     #[serde(default)]
     pub stop: Stop,
 }
@@ -146,6 +153,23 @@ pub struct Read {
     pub size: Option<usize>,
 }
 
+/// What to flash. Without a window it is done at once; with one, the Flash
+/// tab is filled in and the user starts it.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Flash {
+    pub file: PathBuf,
+    pub address: Option<IntOrText>,
+    #[serde(default = "yes")]
+    pub verify: bool,
+    #[serde(default = "yes")]
+    pub reset: bool,
+}
+
+fn yes() -> bool {
+    true
+}
+
 #[derive(Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Stop {
@@ -169,6 +193,11 @@ impl Config {
         {
             r.file = dir.join(&r.file).display().to_string();
         }
+        if let Some(f) = cfg.flash.as_mut()
+            && f.file.is_relative()
+        {
+            f.file = dir.join(&f.file);
+        }
         if let Some(kind) = cfg.connection.transport.as_deref() {
             transport_kind(kind)?;
         }
@@ -181,6 +210,23 @@ impl Config {
             }
         }
         Ok(cfg)
+    }
+
+    /// A run without a window that flashes does nothing else, as the server
+    /// restarts: anything more in the file is a mistake.
+    pub fn check_flash_only(&self) -> Result<(), String> {
+        let more = self.measure.start
+            || self.record.is_some()
+            || !self.write.is_empty()
+            || !self.read.is_empty();
+        if self.flash.is_some() && more {
+            return Err(
+                "[flash] without a window cannot be combined with measuring, recording, \
+                 [[write]] or [[read]]"
+                    .into(),
+            );
+        }
+        Ok(())
     }
 
     /// The GUI transport name for `[connection] transport`.
@@ -301,6 +347,18 @@ mod tests {
         assert_eq!(c.read.len(), 2);
         assert_eq!(c.read[0].name.as_deref(), Some("demo_counter"));
         assert_eq!(c.stop.after_s, Some(60.0));
+    }
+
+    #[test]
+    fn flash_section() {
+        let c: Config = toml::from_str("[flash]\nfile = \"a.bin\"\naddress = 0x100\n").unwrap();
+        c.check_flash_only().unwrap();
+        let f = c.flash.unwrap();
+        assert!(f.verify && f.reset);
+        assert_eq!(f.address.unwrap().addr(), Ok(0x100));
+        let c: Config =
+            toml::from_str("[measure]\nstart = true\n[flash]\nfile = \"a.hex\"\n").unwrap();
+        assert!(c.check_flash_only().is_err());
     }
 
     #[test]

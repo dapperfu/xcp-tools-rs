@@ -17,15 +17,20 @@ optional; paths are relative to the TOML file.
 | `[record] file` | — | Present ⇒ record to MDF 4; `{date}` `{time}` `{datetime}` substituted |
 | `[[write]] name`, `value` | — | Calibration writes, sent after connecting |
 | `[[read]] name` or `address` | — | Headless UPLOAD after connecting; `size` defaults to the A2L length or 1 |
+| `[flash] file` | — | Program this file (Intel HEX, S-record, ELF, `.bin`) into the flash of the server. Headless only flashes, then exits; with a window it fills in the Flash tab |
+| `[flash] address` | — | Where a `.bin` file goes |
+| `[flash] verify`, `reset` | `true` | Read the flash back; restart the server afterwards |
 | `[stop] after_s` | — | Stop DAQ and close the file after N s; headless then exits |
 
 Headless connect also logs a `GET_STATUS` line.
 
-Exit codes (headless): `0` done, `1` could not connect, `2` bad config.
+Exit codes (headless): `0` done, `1` could not connect, `2` bad config or
+file, `3` flashing failed.
 
 Examples: [record-60s.toml](record-60s.toml),
 [open-and-connect.toml](open-and-connect.toml),
-[simulator-headless.toml](simulator-headless.toml).
+[simulator-headless.toml](simulator-headless.toml),
+[flash.toml](flash.toml).
 
 ## Signals (headless)
 

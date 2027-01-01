@@ -8,6 +8,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use eframe::egui;
+use xcp_client::flash::{FlashState, step_name};
 use xcp_client::host::load_module;
 use xcp_client::session::{Command, Session, parse_int, simulator_module};
 use xcp_client::ui::XcpApp;
@@ -45,7 +46,14 @@ Options:
   --extended        29-bit CAN identifiers
   --mode <n>        CONNECT mode byte
   --connect         connect at startup
-These override the session file's [connection] keys.
+  --flash <file>    program this file (Intel HEX, S-record, ELF, .bin) into the
+                    flash of the server; at once with --headless, otherwise it
+                    is filled in on the Flash tab
+  --flash-address <a>
+                    where a .bin file goes
+  --no-verify       do not read the flash back
+  --no-reset        do not restart the server after flashing
+These override the session file's [connection] and [flash] keys.
   -h, --help        show this help"
         );
         return Ok(());
@@ -104,6 +112,14 @@ These override the session file's [connection] keys.
             eprintln!("xcp-client: bad connection setting: {e}");
             std::process::exit(2);
         }
+        // The first server only: the others may be of another kind.
+        if let (Some(f), 0) = (&cfg.flash, k) {
+            s.flash.path = f.file.display().to_string();
+            s.flash.address = f.address.as_ref().map(|a| a.text()).unwrap_or_default();
+            s.flash.options.verify = f.verify;
+            s.flash.options.reset = f.reset;
+            s.flash.load();
+        }
         if let Some(path) = paths.get(k) {
             load_module(&mut s, path);
         }
@@ -119,6 +135,13 @@ These override the session file's [connection] keys.
         } else {
             app.record_file = r.file.clone();
         }
+    }
+    if headless && cfg.flash.is_some() {
+        if let Err(e) = cfg.check_flash_only() {
+            eprintln!("xcp-client: {e}");
+            std::process::exit(2);
+        }
+        std::process::exit(flash_headless(&mut app.sessions[0]));
     }
     if headless {
         std::process::exit(run_headless(&app.sessions[0], &cfg));
@@ -169,7 +192,30 @@ fn apply_cli(cfg: &mut config::Config) -> Result<(), String> {
             *slot = Some(config::IntOrText::Text(t));
         }
     }
+    if let Some(file) = arg_value("--flash") {
+        cfg.flash = Some(config::Flash {
+            file,
+            address: None,
+            verify: true,
+            reset: true,
+        });
+    }
     let args: Vec<String> = std::env::args().skip(1).collect();
+    let address = text("--flash-address");
+    let has = |name: &str| args.iter().any(|a| a == name);
+    match cfg.flash.as_mut() {
+        Some(f) => {
+            if let Some(t) = address {
+                f.address = Some(config::IntOrText::Text(t));
+            }
+            f.verify &= !has("--no-verify");
+            f.reset &= !has("--no-reset");
+        }
+        None if address.is_some() || has("--no-verify") || has("--no-reset") => {
+            return Err("--flash-address, --no-verify and --no-reset need --flash".into());
+        }
+        None => {}
+    }
     if args.iter().any(|a| a == "--extended") {
         c.extended = Some(true);
     }
@@ -261,6 +307,66 @@ fn startup(app: &Session, cfg: &config::Config) -> Result<Vec<bool>, String> {
         let _ = app.tx.send(Command::Start { selected });
     }
     Ok(mask)
+}
+
+/// Flash the server without a window. Returns the exit code.
+fn flash_headless(s: &mut Session) -> i32 {
+    if let Some(Err(e)) = &s.flash.image {
+        eprintln!("xcp-client: {e}");
+        return 2;
+    }
+    let opts = match s.opts() {
+        Ok(o) => o,
+        Err(e) => {
+            eprintln!("xcp-client: {e}");
+            return 2;
+        }
+    };
+    let quit = Arc::new(AtomicBool::new(false));
+    for sig in [signal_hook::consts::SIGINT, signal_hook::consts::SIGTERM] {
+        let _ = signal_hook::flag::register(sig, Arc::clone(&quit));
+    }
+    // Without a description: a boot loader has none of its variables.
+    let mut module = simulator_module();
+    module.measurements.clear();
+    module.characteristics.clear();
+    let _ = s.tx.send(Command::Connect {
+        kind: s.kind.clone(),
+        target: s.target.clone(),
+        module: Box::new(module),
+        opts,
+    });
+    s.flash();
+    let mut printed = 0;
+    let mut shown = None;
+    let code = loop {
+        thread::sleep(Duration::from_millis(50));
+        let mut g = s.shared.lock().unwrap();
+        for line in &g.log[printed.min(g.log.len())..] {
+            println!("{line}");
+        }
+        printed = g.log.len();
+        g.flash.cancel |= quit.load(Ordering::Relaxed);
+        match &g.flash.state {
+            FlashState::Running(Some(p)) => {
+                let tenth = p.done * 10 / p.total.max(1);
+                if shown != Some((p.step, tenth)) {
+                    shown = Some((p.step, tenth));
+                    println!("{} {}0 %", step_name(p.step), tenth);
+                }
+            }
+            FlashState::Idle | FlashState::Running(None) => {}
+            FlashState::Done(_) => break 0,
+            FlashState::Failed(_) => break 3,
+            FlashState::NotConnected => break 1,
+        }
+    };
+    let _ = s.tx.send(Command::Disconnect);
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while Instant::now() < deadline && s.shared.lock().unwrap().status != "disconnected" {
+        thread::sleep(Duration::from_millis(20));
+    }
+    code
 }
 
 /// Run the session without a window, printing the log. Returns the exit code.
