@@ -43,6 +43,7 @@
     <div class="card"><h3><code>socketcan</code></h3><p>Linux SocketCAN, for <code>vcan0</code> or a real CAN adapter; on Windows the same through vcan-rs. <code>vcan0@host:port</code> uses any socketcand server.</p></div>
     <div class="card"><h3><code>master</code></h3><p><code>XcpMaster</code>: the command layer: CONNECT, GET_STATUS, GET_ID, SET_MTA, UPLOAD, DOWNLOAD, and the DAQ commands.</p></div>
     <div class="card"><h3><code>daq</code></h3><p><code>DaqPlan</code> packs signals into DAQ lists and ODTs; <code>DaqDecoder</code> turns the DTO stream into <code>DaqSample</code>s.</p></div>
+    <div class="card"><h3><code>pgm</code></h3><p>Flash programming: erase, program, read back and restart a server that offers PGM.</p></div>
     <div class="card"><h3><code>mock</code></h3><p>An in-process XCP server for tests and the client's built-in simulator, so no hardware is needed.</p></div>
     <div class="card"><h3><code>wire</code></h3><p>Re-export of <code>xcp-wire</code>, the shared packet definitions.</p></div>
   </div>
@@ -73,7 +74,8 @@ m.disconnect()?;</code></pre>
     <tr><td>Session</td><td>CONNECT, DISCONNECT, GET_STATUS, SYNCH, GET_ID</td></tr>
     <tr><td>Memory</td><td>SET_MTA, UPLOAD, DOWNLOAD, chunked to the server's packet sizes</td></tr>
     <tr><td>DAQ</td><td>GET_DAQ_INFO, event info, dynamic FREE/ALLOC_DAQ, ALLOC_ODT, entries, start/stop, timestamps</td></tr>
-    <tr><td>Not included</td><td>STIM, flash programming (PGM), seed and key</td></tr>
+    <tr><td>Flash programming</td><td>PROGRAM_START, PROGRAM_CLEAR, PROGRAM, PROGRAM_RESET, GET_PGM_PROCESSOR_INFO, GET_SECTOR_INFO; absolute mode, one packet at a time</td></tr>
+    <tr><td>Not included</td><td>STIM, seed and key</td></tr>
   </table>
 </section>
 </main>
