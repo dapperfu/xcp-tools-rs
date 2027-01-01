@@ -11,8 +11,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 use xcp_wire::{
-    self as wire, ByteOrder, Command, ErrorCode, Response, daq_mode, daq_property, event_property,
-    resource, session,
+    self as wire, ByteOrder, Command, ErrorCode, Response, cmd, daq_mode, daq_property,
+    event_property, resource, session,
 };
 
 pub const BASE: u32 = 0x2000_0000;
@@ -30,6 +30,11 @@ pub const ADDR_CURVE: u32 = BASE + 48; // f32[8]
 pub const ADDR_MAP: u32 = BASE + 80; // u8[4][4]
 pub const ADDR_AXIS: u32 = BASE + 96; // f32[8]
 const MEM_SIZE: usize = 160;
+
+/// Flash of a slave made with [`MockSlave::flashable`].
+pub const FLASH_BASE: u32 = 0x0800_0000;
+pub const FLASH_SECTOR: u32 = 0x1000;
+pub const FLASH_SECTORS: u8 = 16;
 
 /// Tick period of the simulation (event 0); event 1 fires every 10th tick.
 pub const TICK: Duration = Duration::from_millis(10);
@@ -75,6 +80,10 @@ pub struct MockSlave {
     ptr: (usize, usize, usize),
     ticks: u64,
     event_name_pending: Option<Vec<u8>>,
+    /// Empty when the slave cannot be flashed.
+    flash: Vec<u8>,
+    /// Between PROGRAM_START and PROGRAM_RESET.
+    programming: bool,
 }
 
 impl MockSlave {
@@ -88,6 +97,8 @@ impl MockSlave {
             ptr: (0, 0, 0),
             ticks: 0,
             event_name_pending: None,
+            flash: Vec::new(),
+            programming: false,
         };
         s.set_f32(ADDR_GAIN, 1.0);
         s.mem[(ADDR_ENABLE - BASE) as usize] = 1;
@@ -100,6 +111,21 @@ impl MockSlave {
         }
         s.update_vars();
         s
+    }
+
+    /// A slave that offers flash programming. Its flash is not erased, so
+    /// that it has to be before it is programmed.
+    pub fn flashable(cfg: MockConfig) -> Self {
+        let size = FLASH_SECTOR as usize * usize::from(FLASH_SECTORS);
+        Self {
+            flash: vec![0; size],
+            ..Self::new(cfg)
+        }
+    }
+
+    /// The flash, from [`FLASH_BASE`] on.
+    pub fn flash(&self) -> &[u8] {
+        &self.flash
     }
 
     fn be(&self) -> bool {
@@ -167,6 +193,91 @@ impl MockSlave {
     fn valid(&self, addr: u32, len: usize) -> bool {
         addr >= BASE && (addr - BASE) as usize + len <= self.mem.len()
     }
+    /// The bytes at an address in RAM or flash.
+    fn bytes(&self, addr: u32, len: usize) -> Result<&[u8], ErrorCode> {
+        let (base, mem) = if addr >= BASE {
+            (BASE, &self.mem)
+        } else {
+            (FLASH_BASE, &self.flash)
+        };
+        addr.checked_sub(base)
+            .and_then(|o| mem.get(o as usize..o as usize + len))
+            .ok_or(ErrorCode::AccessDenied)
+    }
+
+    /// A programming command; `Ok` is what follows the packet identifier.
+    fn program(&mut self, code: u8, data: &[u8]) -> Result<Vec<u8>, ErrorCode> {
+        if self.flash.is_empty() {
+            return Err(ErrorCode::ResourceTemporaryNotAccessible);
+        }
+        let start = self.mta.wrapping_sub(FLASH_BASE) as usize;
+        match code {
+            cmd::GET_PGM_PROCESSOR_INFO => return Ok(vec![0x01, FLASH_SECTORS]),
+            cmd::GET_SECTOR_INFO => {
+                let &[mode, sector, ..] = data else {
+                    return Err(ErrorCode::CmdSyntax);
+                };
+                if sector >= FLASH_SECTORS {
+                    return Err(ErrorCode::OutOfRange);
+                }
+                let value = match mode {
+                    0 => FLASH_BASE + u32::from(sector) * FLASH_SECTOR,
+                    1 => FLASH_SECTOR,
+                    _ => return Err(ErrorCode::ModeNotValid),
+                };
+                let mut r = vec![sector, sector, 0];
+                r.extend(self.order().bytes32(value));
+                return Ok(r);
+            }
+            cmd::PROGRAM_START => {
+                if self.lists.iter().any(|l| l.running) {
+                    return Err(ErrorCode::DaqActive);
+                }
+                self.programming = true;
+                return Ok(vec![0, 0, self.cfg.max_cto, 0, 0, 0]);
+            }
+            _ if !self.programming => return Err(ErrorCode::Sequence),
+            cmd::PROGRAM_CLEAR => {
+                let &[0, _, _, a, b, c, d] = data.get(..7).ok_or(ErrorCode::CmdSyntax)? else {
+                    return Err(ErrorCode::ModeNotValid);
+                };
+                let len = self.order().u32([a, b, c, d]) as usize;
+                let sector = FLASH_SECTOR as usize;
+                if !start.is_multiple_of(sector) || !len.is_multiple_of(sector) {
+                    return Err(ErrorCode::OutOfRange);
+                }
+                self.flash
+                    .get_mut(start..start.saturating_add(len))
+                    .ok_or(ErrorCode::AccessDenied)?
+                    .fill(0xFF);
+            }
+            cmd::PROGRAM => {
+                let (&n, data) = data.split_first().ok_or(ErrorCode::CmdSyntax)?;
+                let data = data.get(..n as usize).ok_or(ErrorCode::CmdSyntax)?;
+                let cells = self
+                    .flash
+                    .get_mut(start..start.saturating_add(data.len()))
+                    .filter(|_| n > 0);
+                match cells {
+                    // The end of the sequence.
+                    None if n == 0 => {}
+                    None => return Err(ErrorCode::AccessDenied),
+                    Some(cells) if cells.iter().any(|b| *b != 0xFF) => {
+                        return Err(ErrorCode::Generic);
+                    }
+                    Some(cells) => cells.copy_from_slice(data),
+                }
+                self.mta = self.mta.wrapping_add(u32::from(n));
+            }
+            cmd::PROGRAM_RESET => {
+                self.programming = false;
+                self.connected = false;
+                self.lists.clear();
+            }
+            _ => return Err(ErrorCode::CmdUnknown),
+        }
+        Ok(Vec::new())
+    }
     fn err(code: ErrorCode) -> Vec<u8> {
         let mut r = [0u8; 2];
         wire::encode_error(code, &mut r);
@@ -210,7 +321,13 @@ impl MockSlave {
                 self.connected = true;
                 self.lists.clear();
                 Response::Connect(wire::Connect {
-                    resource: resource::CAL_PAG | resource::DAQ,
+                    resource: resource::CAL_PAG
+                        | resource::DAQ
+                        | if self.flash.is_empty() {
+                            0
+                        } else {
+                            resource::PGM
+                        },
                     byte_order: self.order(),
                     comm_mode: 0,
                     max_cto: self.cfg.max_cto,
@@ -259,24 +376,18 @@ impl MockSlave {
                     name.resize(n, 0);
                     return Ok(self.res(Response::Data(&name)));
                 }
-                if !self.valid(self.mta, n) {
-                    return Err(ErrorCode::AccessDenied);
-                }
-                let o = self.off(self.mta);
+                let packet = self.res(Response::Data(self.bytes(self.mta, n)?));
                 self.mta += n as u32;
-                return Ok(self.res(Response::Data(&self.mem[o..o + n])));
+                return Ok(packet);
             }
             Command::ShortUpload { count, address, .. } => {
                 let n = count as usize;
                 if n + 1 > max_cto {
                     return Err(ErrorCode::OutOfRange);
                 }
-                if !self.valid(address, n) {
-                    return Err(ErrorCode::AccessDenied);
-                }
+                let packet = self.res(Response::Data(self.bytes(address, n)?));
                 self.mta = address + n as u32;
-                let o = self.off(address);
-                return Ok(self.res(Response::Data(&self.mem[o..o + n])));
+                return Ok(packet);
             }
             Command::Download { count, data } => {
                 let n = count as usize;
@@ -489,7 +600,10 @@ impl MockSlave {
             Command::GetDaqListInfo { .. } => return Err(ErrorCode::OutOfRange),
             Command::WriteDaqMultiple { .. } => return Err(ErrorCode::DaqConfig),
             Command::TimeCorrelationProperties { .. } => Response::Data(&[1, 1, 0, 0, 0, 0, 0]),
-            Command::Program { .. } => return Err(ErrorCode::ResourceTemporaryNotAccessible),
+            Command::Program { code, data } => {
+                let r = self.program(code, data)?;
+                return Ok(self.res(Response::Data(&r)));
+            }
             // Not in this slave.
             Command::GetCommModeInfo
             | Command::BuildChecksum { .. }
@@ -557,8 +671,12 @@ pub struct MockTransport {
 
 impl MockTransport {
     pub fn new(cfg: MockConfig) -> Self {
+        Self::of(MockSlave::new(cfg))
+    }
+    /// A transport to this slave.
+    pub fn of(slave: MockSlave) -> Self {
         Self {
-            slave: MockSlave::new(cfg),
+            slave,
             queue: VecDeque::new(),
             start: Instant::now(),
             ticks_done: 0,
