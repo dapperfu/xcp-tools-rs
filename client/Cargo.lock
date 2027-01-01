@@ -4470,6 +4470,7 @@ dependencies = [
  "egui",
  "egui_dock",
  "egui_plot",
+ "object",
  "rfd",
  "serde",
  "signal-hook",

@@ -5,6 +5,7 @@
 
 #[cfg(feature = "desktop")]
 pub mod host;
+pub mod image;
 #[cfg(feature = "desktop")]
 pub mod mdf;
 #[cfg(feature = "desktop")]

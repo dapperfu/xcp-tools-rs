@@ -24,6 +24,7 @@ rfd = { version = "0.18.0", optional = true }
 serde = { version = "1.0.229", features = ["derive"], optional = true }
 xcp-proto = { path = "../xcp-proto", default-features = false }
 xcp-a2l = { path = "../xcp-a2l" }
+object = "0.41.0"
 chrono = { version = "0.4.46", default-features = false, features = ["clock"], optional = true }
 toml = { version = "1.2.3", optional = true }
 signal-hook = { version = "0.4.6", optional = true }
